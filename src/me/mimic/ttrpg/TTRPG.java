@@ -107,6 +107,8 @@ public class TTRPG extends JavaPlugin  {
 
         Localization.load();
 
+        this.loadConfig("config", new PluginConfig());
+
         this.loadConfig("cultures", new CulturesConfig());
         this.loadConfig("faiths", new FaithsConfig());
 

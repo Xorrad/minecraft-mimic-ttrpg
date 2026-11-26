@@ -3,6 +3,7 @@ package me.mimic.ttrpg.events;
 import me.mimic.ttrpg.TTRPG;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.localization.Localization;
+import me.mimic.ttrpg.menus.SelectionMenu;
 import me.mimic.ttrpg.util.SelectionTools;
 import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.event.NPCRemoveEvent;
@@ -19,6 +20,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -69,22 +71,35 @@ public class NpcsEvents implements Listener {
     }
 
     @EventHandler
-    public void onBrushClick(PlayerInteractEvent event) {
+    public void onToolClick(PlayerInteractEvent event) {
         if(event.getHand() != EquipmentSlot.HAND || event.getAction() == Action.PHYSICAL)
             return;
 
-        int radius = SelectionTools.brushRadius(event.getItem());
+        ItemStack item = event.getItem();
+        int radius = SelectionTools.brushRadius(item);
+        boolean wand = SelectionTools.isWand(item);
+        if(radius <= 0 && !wand)
+            return;
+
+        // Don't break, use or brush the block that was clicked.
+        event.setCancelled(true);
+        Player player = event.getPlayer();
+
+        // Left-click on a block or in the air, with either tool: the menu of actions on the selection,
+        // opened on the next tick, once the click is handled.
+        if(event.getAction() == Action.LEFT_CLICK_AIR || event.getAction() == Action.LEFT_CLICK_BLOCK) {
+            if(this.firstUseThisTick(player))
+                Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> {
+                    if(player.isOnline()) SelectionMenu.open(player);
+                });
+            return;
+        }
+
+        // Right-click with the brush selects, sneak + right-click deselects. The wand only selects NPCs
+        // by right-clicking them (see onInteract).
         if(radius <= 0)
             return;
 
-        // Don't break or brush the block that was clicked.
-        event.setCancelled(true);
-
-        // Right-click selects, sneak + right-click deselects; left-click does nothing.
-        if(event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK)
-            return;
-
-        Player player = event.getPlayer();
         boolean select = !player.isSneaking();
         Location center = this.aimedLocation(player);
         if(center == null) {
@@ -102,6 +117,14 @@ public class NpcsEvents implements Listener {
 
         // Hitting with the brush does nothing, and doesn't hurt NPCs.
         if(SelectionTools.isBrush(player.getInventory().getItemInMainHand()))
+            event.setCancelled(true);
+    }
+
+    // Left-clicking a block with a tool opens the action menu; in creative mode it would also break it.
+    @EventHandler
+    public void onToolBreak(BlockBreakEvent event) {
+        ItemStack item = event.getPlayer().getInventory().getItemInMainHand();
+        if(SelectionTools.isBrush(item) || SelectionTools.isWand(item))
             event.setCancelled(true);
     }
 

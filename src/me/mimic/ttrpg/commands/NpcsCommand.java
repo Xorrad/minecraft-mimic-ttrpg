@@ -2,6 +2,8 @@ package me.mimic.ttrpg.commands;
 
 import me.mimic.lib.commands.CommandGroup;
 import me.mimic.lib.commands.CommandParameter;
+import me.mimic.ttrpg.TTRPG;
+import me.mimic.ttrpg.configs.PluginConfig;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.localization.Localization;
 import me.mimic.ttrpg.util.CitizensUtil;
@@ -103,7 +105,7 @@ public class NpcsCommand extends CommandGroup {
                 .aliases("name")
                 .playerOnly(true)
                 .param(CommandParameter.of("state", CommandParameter.Type.STRING).optional())
-                .complete((sender, args) -> args.length == 1 ? List.of("--false", "--true", "--hover") : Collections.emptyList())
+                .complete((sender, args) -> args.length == 1 ? List.of("true", "false", "hover") : Collections.emptyList())
                 .execute(NpcsCommand::hideNames);
     }
 
@@ -329,7 +331,7 @@ public class NpcsCommand extends CommandGroup {
     public static void hideNames(CommandSender sender, Object[] objects) {
         Player player = (Player) sender;
         String arg = (objects.length > 0 && objects[0] != null) ? (String) objects[0] : "";
-        // Accept both "--hover" and "hover", in any case.
+        // "true", "false" or "hover", in any case. The old "--true" form still works.
         String newState = (arg.startsWith("--") ? arg.substring(2) : arg).toLowerCase();
 
         if(!newState.equals("false") && !newState.equals("true") && !newState.equals("hover")) {
@@ -345,6 +347,8 @@ public class NpcsCommand extends CommandGroup {
                 npc.scheduleUpdate(NPC.NPCUpdate.PACKET);
             }
         }
+        // NPCs created from now on show their names the same way.
+        ((PluginConfig) TTRPG.getInstance().getConfig("config")).setNpcNameplates(newState);
 
         switch(newState) {
             case "hover":

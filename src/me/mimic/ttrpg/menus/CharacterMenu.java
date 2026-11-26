@@ -3,6 +3,7 @@ package me.mimic.ttrpg.menus;
 import me.mimic.ttrpg.core.traits.*;
 import me.mimic.lib.ui.Item;
 import me.mimic.lib.ui.ItemClickResult;
+import me.mimic.lib.ui.ConfirmMenu;
 import me.mimic.lib.ui.Menu;
 import me.mimic.lib.ui.TextMenu;
 import me.mimic.ttrpg.TTRPG;
@@ -402,15 +403,35 @@ public class CharacterMenu extends Menu {
                     return ItemClickResult.NO_RESULT;
                 })
                 .rightClick((p, m) -> {
-                    if(SkinLibrary.hasSkin(npc)) {
-                        SkinLibrary.removeSkin(npc);
-                        p.sendMessage(Localization.SKIN_REMOVED.format(npc.getName()));
-                        this.updateInfo();
-                        this.updateActions();
-                    }
+                    // Open the confirmation on the next tick, once the click on this menu is handled.
+                    if(SkinLibrary.hasSkin(npc))
+                        Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> confirmRemoveSkin(p));
                     return ItemClickResult.NO_RESULT;
                 })
         );
+    }
+
+    // Asks before removing the NPC's skin, then comes back to this menu either way.
+    private void confirmRemoveSkin(Player player) {
+        if(!player.isOnline())
+            return;
+
+        new ConfirmMenu()
+                .title(Localization.SKIN_REMOVE_TITLE.format(npc.getName()))
+                .info(new Item(Material.PAINTING)
+                        .name(Localization.SKIN.format())
+                        .lore(Localization.SKIN_REMOVE_INFO.format(npc.getName())))
+                .confirmItem(new Item(Material.LIME_WOOL).name(Localization.CONFIRM.format()))
+                .cancelItem(new Item(Material.RED_WOOL).name(Localization.CANCEL.format()))
+                .onConfirm(p -> {
+                    if(SkinLibrary.hasSkin(npc)) {
+                        SkinLibrary.removeSkin(npc);
+                        p.sendMessage(Localization.SKIN_REMOVED.format(npc.getName()));
+                    }
+                    this.reopen(p);
+                })
+                .onCancel(this::reopen)
+                .open(player);
     }
 
     // Gives the NPC a skin for its culture and gender, if it has none yet.

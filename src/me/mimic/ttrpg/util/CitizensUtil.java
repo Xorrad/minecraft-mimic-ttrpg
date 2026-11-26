@@ -1,5 +1,7 @@
 package me.mimic.ttrpg.util;
 
+import me.mimic.ttrpg.TTRPG;
+import me.mimic.ttrpg.configs.PluginConfig;
 import me.mimic.ttrpg.core.Culture;
 import me.mimic.ttrpg.core.Gender;
 import me.mimic.ttrpg.core.traits.CultureTrait;
@@ -30,6 +32,9 @@ public class CitizensUtil {
         npc.setProtected(false);
         npc.data().setPersistent(NPC.Metadata.COLLIDABLE, false);
         npc.setAlwaysUseNameHologram(false);
+        // New NPCs show their names as last set with /npcs names.
+        npc.data().setPersistent(NPC.Metadata.NAMEPLATE_VISIBLE,
+                ((PluginConfig) TTRPG.getInstance().getConfig("config")).getNpcNameplates());
         ((AttributeTrait) npc.getOrAddTrait(AttributeTrait.class)).setAttributeValue(Attribute.SCALE, MathUtil.random(0.9, 1.1));
         npc.spawn(location);
         ((Citizens) CitizensAPI.getPlugin()).storeNPCs();

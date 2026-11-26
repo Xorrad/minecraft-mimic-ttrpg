@@ -119,6 +119,11 @@ SKIN_NONE_AVAILABLE: '&cNo skin could be given to &e%1$s&c: there are no skin pa
 SKIN_BUSY: '&cA skin is already being created for &e%s&c.'
 SKIN_FAILED: '&cThe skin could not be created. See the server console.'
 SKIN_REMOVED: '&aThe skin of &e%s&a has been removed.'
+SKIN_REMOVE_TITLE: 'Remove the skin of %s?'
+SKIN_REMOVE_INFO: '&7The skin of &e%s&7 will be removed.'
+
+CONFIRM: '&aConfirm'
+CANCEL: '&cCancel'
 
 CMD_CHAR_GENDER_INVALID: '&eThe gender &7%s&e is not valid, use &7MALE&e or &7FEMALE&e.'
 CMD_CHAR_CREATED: '&eAn NPC named &7"%1$s" &e(from culture &7%2$s&e) has been created at your location.'
@@ -160,16 +165,31 @@ CMD_NPCS_LIST_TP_HERE: '&b[TP Here]'
 CMD_NPCS_LIST_TP_HERE_HOVER: '&7Teleport &e%s&7 to you'
 CMD_NPCS_LIST_REMOVE: '&c[Remove]'
 CMD_NPCS_LIST_REMOVE_HOVER: '&7Remove &e%s&7 from the selection'
-CMD_NPCS_NAMES_USAGE: '&cInvalid syntax! Usage: /npcs names --false,--true,--hover'
+CMD_NPCS_NAMES_USAGE: '&cInvalid syntax! Usage: /npcs names <true|false|hover>'
 CMD_NPCS_NAMES_HOVER: '&aNPCs names are only displayed on hover.'
 CMD_NPCS_NAMES_TRUE: '&aNPCs names are always displayed.'
 CMD_NPCS_NAMES_FALSE: '&aNPCs names are no longer displayed.'
 CMD_NPCS_BRUSH_RADIUS_INVALID: '&cThe radius must be between 1 and %d blocks.'
 
 WAND_NAME: '&eSelection wand'
+WAND_LORE: "&7Right-click an NPC to &aselect&7 or &cdeselect&7 it.\n&7Left-click a block or the air for &eactions&7\n&7on the selected NPCs."
 BRUSH_NAME: '&eSelection brush &7(%d blocks)'
 # \n starts a new line of the item description.
-BRUSH_LORE: "&7Right-click to &aselect&7 the NPCs\n&7within &f%d&7 blocks of where you aim.\n&7Sneak + right-click to &cdeselect&7 them."
+BRUSH_LORE: "&7Right-click to &aselect&7 the NPCs\n&7within &f%d&7 blocks of where you aim.\n&7Sneak + right-click to &cdeselect&7 them.\n&7Left-click a block or the air for &eactions&7\n&7on the selected NPCs."
 BRUSH_NO_TARGET: '&cAim at a block or an NPC within %d blocks.'
 BRUSH_SELECTED: '&a(+) &e%1$d&a NPCs selected within &e%2$d&a blocks &7(%3$d selected)&a.'
 BRUSH_DESELECTED: '&a(&c-&a) &e%1$d&a NPCs deselected within &e%2$d&a blocks &7(%3$d selected)&a.'
+
+SELECTION_MENU_TITLE: "Selected NPCs (%d)"
+SELECTION_MENU_SELECTED: "&a%d NPCs selected"
+SELECTION_MENU_MORE: "&7and %d more..."
+SELECTION_MENU_LINE: "&eLine up"
+SELECTION_MENU_LINE_DESC: "&7Teleport them side by side\n&7in front of you."
+SELECTION_MENU_CIRCLE: "&eCircle"
+SELECTION_MENU_CIRCLE_DESC: "&7Teleport them in a circle\n&7around you."
+SELECTION_MENU_SCATTER: "&eScatter"
+SELECTION_MENU_SCATTER_DESC: "&7Teleport them to random spots\n&7around you."
+SELECTION_MENU_FOLLOW: "&eFollow"
+SELECTION_MENU_FOLLOW_DESC: "&7Make them follow you,\n&7or stop if they all already do."
+SELECTION_MENU_CLEAR: "&cClear the selection"
+SELECTION_MENU_CLEAR_DESC: "&7Deselect every NPC."

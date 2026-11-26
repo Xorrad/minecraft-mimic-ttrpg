@@ -35,6 +35,7 @@ public final class SelectionTools {
         ItemStack wand = new ItemStack(Material.STICK);
         ItemMeta meta = wand.getItemMeta();
         meta.setDisplayName(Localization.WAND_NAME.format());
+        meta.setLore(List.of(Localization.WAND_LORE.format().split("\n")));
         meta.getPersistentDataContainer().set(wandKey(), PersistentDataType.BYTE, (byte) 1);
         wand.setItemMeta(meta);
         return wand;
