@@ -7,9 +7,11 @@ import me.mimic.lib.LibMain;
 import me.mimic.lib.configs.Config;
 import me.mimic.ttrpg.core.Culture;
 import me.mimic.ttrpg.core.Faith;
+import me.mimic.ttrpg.core.NpcRiding;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.core.skins.SkinLibrary;
 import me.mimic.ttrpg.core.highlight.PacketHighlighter;
+import me.mimic.ttrpg.core.riding.SpectatorRiderView;
 import me.mimic.ttrpg.events.NpcsEvents;
 import me.mimic.ttrpg.events.PlayerEvents;
 import me.mimic.ttrpg.localization.Localization;
@@ -54,6 +56,8 @@ public class TTRPG extends JavaPlugin  {
         // Remove the glow of selected NPCs, which would otherwise stay after a reload.
         if(this.selectedNPCS != null)
             NpcSelection.clearAll();
+        // Get riders off their NPCs, back to full size.
+        NpcRiding.dismountAll();
 
     }
 
@@ -63,19 +67,21 @@ public class TTRPG extends JavaPlugin  {
         this.selectedNPCS = new HashMap<>();
     }
 
-    // With ProtocolLib, each player sees only their own selected NPCs glow; without it, everyone sees them glow.
+    // With ProtocolLib, each player sees only their own selected NPCs glow, and riders see through blocks;
+    // without it, everyone sees selected NPCs glow, and riders' view is blocked by ceilings.
     private void initHighlighter() {
         if(!Bukkit.getPluginManager().isPluginEnabled("ProtocolLib")) {
-            log(Level.INFO, "ProtocolLib is not installed: selected NPCs glow for every player.");
+            log(Level.INFO, "ProtocolLib is not installed: selected NPCs glow for every player, and riders can't see through ceilings.");
             return;
         }
         try {
             NpcSelection.setHighlighter(new PacketHighlighter(this));
-            log(Level.INFO, "Using ProtocolLib: selected NPCs only glow for the player who selected them.");
+            NpcRiding.setView(new SpectatorRiderView(this));
+            log(Level.INFO, "Using ProtocolLib: selected NPCs only glow for the player who selected them, and riders see through blocks.");
         }
         catch(Throwable e) {
             // e.g. a ProtocolLib version that doesn't match the server.
-            getLogger().log(Level.WARNING, "Could not use ProtocolLib, selected NPCs will glow for every player.", e);
+            getLogger().log(Level.WARNING, "Could not use ProtocolLib: selected NPCs will glow for every player, and riders can't see through ceilings.", e);
         }
     }
 

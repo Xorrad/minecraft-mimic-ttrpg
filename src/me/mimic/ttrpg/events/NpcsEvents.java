@@ -1,6 +1,7 @@
 package me.mimic.ttrpg.events;
 
 import me.mimic.ttrpg.TTRPG;
+import me.mimic.ttrpg.core.NpcRiding;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.localization.Localization;
 import me.mimic.ttrpg.menus.SelectionMenu;
@@ -133,6 +134,12 @@ public class NpcsEvents implements Listener {
         // The glow is lost when an NPC despawns (e.g. its chunk unloads), so put it back on the next tick.
         NPC npc = event.getNPC();
         Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> NpcSelection.refresh(npc));
+        // Riding goes through the plugin only (one rider at a time): NPCs mounted with an older version
+        // still have Citizens' own riding turned on.
+        NpcRiding.disableCitizensRiding(npc);
+        // A riding symbol left by a crash (a newly spawned NPC isn't being ridden).
+        if(!NpcRiding.isRidden(npc))
+            NpcRiding.removeRiddenTag(npc);
     }
 
     @EventHandler

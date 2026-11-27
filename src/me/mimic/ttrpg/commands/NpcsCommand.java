@@ -2,12 +2,16 @@ package me.mimic.ttrpg.commands;
 
 import me.mimic.lib.commands.CommandGroup;
 import me.mimic.lib.commands.CommandParameter;
+import me.mimic.lib.ui.ConfirmMenu;
+import me.mimic.lib.ui.Item;
 import me.mimic.ttrpg.TTRPG;
 import me.mimic.ttrpg.configs.PluginConfig;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.localization.Localization;
+import me.mimic.ttrpg.menus.CharacterMenu;
 import me.mimic.ttrpg.util.CitizensUtil;
 import me.mimic.ttrpg.util.SelectionTools;
+import me.mimic.ttrpg.util.SkinUtil;
 import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.npc.NPC;
 import net.citizensnpcs.trait.FollowTrait;
@@ -16,6 +20,7 @@ import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import net.md_5.bungee.api.chat.hover.content.Text;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -25,12 +30,15 @@ import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class NpcsCommand extends CommandGroup {
 
     private static final int DEFAULT_SCATTER_RADIUS = 3;
     private static final int MAX_SCATTER_RADIUS = 32;
+    // How many NPCs /npcs search lists at most.
+    private static final int MAX_SEARCH_RESULTS = 15;
     private static final int DEFAULT_LINE_SPACING = 2;
     private static final int MAX_LINE_SPACING = 10;
     private static final double LINE_DISTANCE = 3;
@@ -76,6 +84,25 @@ public class NpcsCommand extends CommandGroup {
                         ? NpcSelection.get((Player) sender).stream().map(npc -> String.valueOf(npc.getId())).toList()
                         : Collections.emptyList())
                 .execute(NpcsCommand::bring);
+
+        newSubCommand("search")
+                .aliases("find")
+                .description("Find NPCs by name")
+                .playerOnly(true)
+                .param(CommandParameter.of("name", CommandParameter.Type.STRING).greedy())
+                .execute(NpcsCommand::search);
+
+        newSubCommand("summon")
+                .description("Teleport an NPC to you, after confirming")
+                .playerOnly(true)
+                .param(CommandParameter.of("id", CommandParameter.Type.INT))
+                .execute(NpcsCommand::summon);
+
+        newSubCommand("menu")
+                .description("Open an NPC's menu")
+                .playerOnly(true)
+                .param(CommandParameter.of("id", CommandParameter.Type.INT))
+                .execute(NpcsCommand::openMenu);
 
         newSubCommand("brush")
                 .description("Get a brush that selects NPCs within a radius")
@@ -253,6 +280,31 @@ public class NpcsCommand extends CommandGroup {
         player.sendMessage(Localization.CMD_NPCS_BROUGHT.format(npc.getName(), npc.getId(), player.getName()));
     }
 
+    // Like bring, but asks first: used by the (summon) button of /npcs find, where NPCs are often far away
+    // and a misclick would move one by mistake.
+    public static void summon(CommandSender sender, Object[] objects) {
+        Player player = (Player) sender;
+        int id = (int) objects[0];
+
+        NPC npc = CitizensAPI.getNPCRegistry().getById(id);
+        if(npc == null) {
+            player.sendMessage(Localization.CMD_NPCS_NOT_FOUND.format(id));
+            return;
+        }
+
+        new ConfirmMenu()
+                .title(Localization.CMD_NPCS_SUMMON_TITLE.format(npc.getName()))
+                .info(new Item(Material.PLAYER_HEAD)
+                        .name("§f" + npc.getName())
+                        .lore(Localization.CMD_NPCS_SUMMON_INFO.format(npc.getName(), npc.getId()))
+                        .head(SkinUtil.getNPCProfile(npc)))
+                .confirmItem(new Item(Material.LIME_WOOL).name(Localization.CONFIRM.format()))
+                .cancelItem(new Item(Material.RED_WOOL).name(Localization.CANCEL.format()))
+                .onConfirm(p -> bring(p, new Object[] { id }))
+                .onCancel(p -> {})
+                .open(player);
+    }
+
     public static void goTo(CommandSender sender, Object[] objects) {
         Player player = (Player) sender;
         int id = (int) objects[0];
@@ -293,6 +345,60 @@ public class NpcsCommand extends CommandGroup {
             line.addExtra(button(Localization.CMD_NPCS_LIST_REMOVE.format(), "/npcs deselect " + npc.getId(), Localization.CMD_NPCS_LIST_REMOVE_HOVER.format(npc.getName())));
             player.spigot().sendMessage(line);
         }
+    }
+
+    // NPCs whose name contains the text, ignoring case and colours: exact matches first, then names that
+    // start with it, then the others, alphabetically. One line per NPC, with buttons to teleport to it,
+    // bring it over, or open its menu.
+    public static void search(CommandSender sender, Object[] objects) {
+        Player player = (Player) sender;
+        String query = ((String) objects[0]).trim();
+        String needle = plainName(query);
+
+        List<NPC> matches = new ArrayList<>();
+        for(NPC npc : CitizensAPI.getNPCRegistry().sorted())
+            if(plainName(npc.getName()).contains(needle))
+                matches.add(npc);
+        if(matches.isEmpty()) {
+            player.sendMessage(Localization.CMD_NPCS_SEARCH_NONE.format(query));
+            return;
+        }
+        matches.sort(Comparator.<NPC>comparingInt(npc -> {
+                    String name = plainName(npc.getName());
+                    return name.equals(needle) ? 0 : name.startsWith(needle) ? 1 : 2;
+                })
+                .thenComparing(npc -> plainName(npc.getName())));
+
+        player.sendMessage(Localization.CMD_NPCS_SEARCH_HEADER.format(query, matches.size()));
+        for(NPC npc : matches.subList(0, Math.min(MAX_SEARCH_RESULTS, matches.size()))) {
+            // Like Citizens' /npc list: "<id> <name> (tp) (summon) (menu)".
+            TextComponent line = text(Localization.CMD_NPCS_SEARCH_ENTRY.format(npc.getId(), npc.getName()));
+            line.addExtra(button(Localization.CMD_NPCS_SEARCH_TP.format(), "/npcs goto " + npc.getId(), Localization.CMD_NPCS_LIST_TP_TO_HOVER.format(npc.getName())));
+            line.addExtra(text(" "));
+            line.addExtra(button(Localization.CMD_NPCS_SEARCH_SUMMON.format(), "/npcs summon " + npc.getId(), Localization.CMD_NPCS_LIST_TP_HERE_HOVER.format(npc.getName())));
+            line.addExtra(text(" "));
+            line.addExtra(button(Localization.CMD_NPCS_SEARCH_MENU.format(), "/npcs menu " + npc.getId(), Localization.CMD_NPCS_LIST_MENU_HOVER.format(npc.getName())));
+            player.spigot().sendMessage(line);
+        }
+        if(matches.size() > MAX_SEARCH_RESULTS)
+            player.sendMessage(Localization.CMD_NPCS_SEARCH_MORE.format(matches.size() - MAX_SEARCH_RESULTS));
+    }
+
+    // A name without colours, in lowercase, to compare names.
+    private static String plainName(String name) {
+        String plain = org.bukkit.ChatColor.stripColor(org.bukkit.ChatColor.translateAlternateColorCodes('&', name));
+        return (plain == null) ? "" : plain.toLowerCase();
+    }
+
+    public static void openMenu(CommandSender sender, Object[] objects) {
+        Player player = (Player) sender;
+        int id = (int) objects[0];
+        NPC npc = CitizensAPI.getNPCRegistry().getById(id);
+        if(npc == null) {
+            player.sendMessage(Localization.CMD_NPCS_NOT_FOUND.format(id));
+            return;
+        }
+        new CharacterMenu(npc).open(player);
     }
 
     public static void deselect(CommandSender sender, Object[] objects) {

@@ -22,7 +22,7 @@ import net.citizensnpcs.api.npc.NPC;
 import net.citizensnpcs.api.trait.trait.Inventory;
 import net.citizensnpcs.editor.Editor;
 import net.citizensnpcs.editor.EquipmentEditor;
-import net.citizensnpcs.trait.Controllable;
+import me.mimic.ttrpg.core.NpcRiding;
 import net.citizensnpcs.trait.FollowTrait;
 import net.citizensnpcs.trait.SitTrait;
 import org.bukkit.Bukkit;
@@ -57,7 +57,7 @@ public class CharacterMenu extends Menu {
 //    +----------+-----------+--------------+--------------+----------+---------+---------+---------+---------+
 //    | #        | #         | #            | #            | #        | #       | #       | #       | #       |
 //    +----------+-----------+--------------+--------------+----------+---------+---------+---------+---------+
-//    | Mount    | Inv       | Equip        | Sit          | Follow   | Select  | Skin    |         |         |
+//    | Mount    | Inv       | Equip        | Sit          | Follow   | Select  |         |         |         |
 //    +----------+-----------+--------------+--------------+----------+---------+---------+---------+---------+
 
     public CharacterMenu(NPC npc) {
@@ -97,14 +97,26 @@ public class CharacterMenu extends Menu {
         boolean hasCulture = (culture != null);
         boolean hasFaith = (faith != null);
 
+        // The head shows the NPC's skin: left-click renames, right-click removes the skin (after asking)
+        // or, without one, gives it a random skin for its culture and gender.
+        boolean hasSkin = SkinLibrary.hasSkin(npc);
         this.set(row*9 + 0, new Item()
             .material(Material.PLAYER_HEAD)
             .name(Localization.NAME.format())
-            .lore("§f" + npc.getName(), "", Localization.RENAME_DESC.format())
+            .lore("§f" + npc.getName(), "", Localization.RENAME_DESC.format(),
+                    hasSkin ? Localization.SKIN_DESC_REMOVE.format() : Localization.SKIN_DESC_PICK.format())
             .head(SkinUtil.getNPCProfile(npc))
             .leftClick((p, m) -> {
                 // Open the anvil on the next tick, once the click on this menu is handled.
                 Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> openRename(p));
+                return ItemClickResult.NO_RESULT;
+            })
+            .rightClick((p, m) -> {
+                if(SkinLibrary.hasSkin(npc))
+                    // Open the confirmation on the next tick, once the click on this menu is handled.
+                    Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> confirmRemoveSkin(p));
+                else
+                    this.pickRandomSkin(p);
                 return ItemClickResult.NO_RESULT;
             })
         );
@@ -289,14 +301,16 @@ public class CharacterMenu extends Menu {
                 .name(Localization.MOUNT.format())
                 .lore(Localization.MOUNT_DESC.format())
                 .leftClick((p, m) -> {
-                    if (!npc.isSpawned()) {
-                        p.sendMessage(Localization.MOUNT_FAILED.format());
-                        return ItemClickResult.NO_RESULT;
+                    // The plugin's own riding (see NpcRiding), not Citizens' Controllable trait.
+                    switch(NpcRiding.mount(p, npc)) {
+                        case MOUNTED -> {
+                            p.sendMessage(Localization.MOUNT_STARTED.format(npc.getName()));
+                            return ItemClickResult.CLOSE_INVENTORY;
+                        }
+                        case ALREADY_RIDDEN -> p.sendMessage(Localization.MOUNT_TAKEN.format(npc.getName()));
+                        case NOT_SPAWNED -> p.sendMessage(Localization.MOUNT_FAILED.format());
                     }
-                    Controllable trait = (Controllable) npc.getOrAddTrait(Controllable.class);
-                    trait.setEnabled(true);
-                    trait.mount(p);
-                    return ItemClickResult.CLOSE_INVENTORY;
+                    return ItemClickResult.NO_RESULT;
                 })
         );
 
@@ -393,22 +407,6 @@ public class CharacterMenu extends Menu {
                 })
         );
 
-        boolean hasSkin = SkinLibrary.hasSkin(npc);
-        this.set(row*9 + 6, new Item()
-                .material(Material.PAINTING)
-                .name(Localization.SKIN.format())
-                .lore(hasSkin ? Localization.SKIN_DESC_REMOVE.format() : Localization.SKIN_DESC_PICK.format())
-                .leftClick((p, m) -> {
-                    this.pickRandomSkin(p);
-                    return ItemClickResult.NO_RESULT;
-                })
-                .rightClick((p, m) -> {
-                    // Open the confirmation on the next tick, once the click on this menu is handled.
-                    if(SkinLibrary.hasSkin(npc))
-                        Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> confirmRemoveSkin(p));
-                    return ItemClickResult.NO_RESULT;
-                })
-        );
     }
 
     // Asks before removing the NPC's skin, then comes back to this menu either way.
@@ -436,11 +434,8 @@ public class CharacterMenu extends Menu {
 
     // Gives the NPC a skin for its culture and gender, if it has none yet.
     private void pickRandomSkin(Player player) {
-        // The head in the menu shows the skin, so refresh it with the button once the skin is applied.
-        SkinLibrary.pickSkinFor(npc, player, false, () -> {
-            this.updateInfo();
-            this.updateActions();
-        });
+        // The head in the menu shows the skin, so refresh it once the skin is applied.
+        SkinLibrary.pickSkinFor(npc, player, false, this::updateInfo);
     }
 
     // Add glass pane borders between specific rows.

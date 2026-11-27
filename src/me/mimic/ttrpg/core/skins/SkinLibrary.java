@@ -16,6 +16,10 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -124,7 +128,7 @@ public final class SkinLibrary {
 
         SkinComposer.Composed composed;
         try {
-            composed = composer.compose((culture == null) ? List.of() : culture.getSkinFolders(), genderFolder(gender));
+            composed = composer.compose((culture == null) ? List.of() : culture.getSkinFolders(), genderFolder(gender), config.isSlim(gender));
         }
         catch(IOException e) {
             TTRPG.getInstance().getLogger().log(Level.WARNING, "Could not put a skin together", e);
@@ -186,7 +190,28 @@ public final class SkinLibrary {
             return Result.FAILED;
         }
         boolean slim = file.getName().toLowerCase().contains("slim");
+        image = fitArms(image, slim, file.getName());
         return applyImage(npc, image, sha1(image), slim, genderFolder(gender) + "/" + file.getName(), onDone);
+    }
+
+    // The skin with its arms fitted to the model (see SkinArms), e.g. a skin drawn for slim arms without
+    // "slim" in its name, which would otherwise have black stripes on its arms.
+    private static byte[] fitArms(byte[] png, boolean slim, String name) {
+        try {
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
+            if(image == null)
+                return png;
+            BufferedImage fitted = SkinArms.fit(image, slim);
+            if(fitted == image)
+                return png;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(fitted, "png", out);
+            return out.toByteArray();
+        }
+        catch(IOException e) {
+            TTRPG.getInstance().getLogger().warning("Could not fit the arms of the skin " + name + ": " + e.getMessage());
+            return png;
+        }
     }
 
     // Applies the image as the NPC's skin: right away if it was uploaded before, otherwise after uploading it.

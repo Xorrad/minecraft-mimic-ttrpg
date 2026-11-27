@@ -1,5 +1,6 @@
 package me.mimic.ttrpg.events;
 
+import me.mimic.ttrpg.core.NpcRiding;
 import me.mimic.ttrpg.core.NpcSelection;
 import me.mimic.ttrpg.menus.CharacterMenu;
 import me.mimic.ttrpg.util.SelectionTools;
@@ -21,7 +22,8 @@ public class PlayerEvents implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-
+        // A player who was riding an NPC when the server stopped would otherwise stay shrunk and invisible.
+        NpcRiding.cleanUp(event.getPlayer());
     }
 
     @EventHandler
@@ -29,6 +31,8 @@ public class PlayerEvents implements Listener {
         Player player = event.getPlayer();
         NpcSelection.clear(player);
         CharacterMenu.cancelFamilySelection(player);
+        // Back to full size before the player's data is saved.
+        NpcRiding.dismount(player);
     }
 
     @EventHandler

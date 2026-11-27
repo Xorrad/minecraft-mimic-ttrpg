@@ -25,6 +25,10 @@ import java.util.function.Consumer;
 // lists others, so several cultures can share clothes.
 // In each of these, the PNGs in the gender's subfolder (male/ or female/) and directly in the layer folder
 // (for both genders) are candidates. A culture that has its own parts for a layer only uses those.
+//
+// Where a part covers the base layer, it also hides what the layers below drew on the outer layer there:
+// a helmet or a headscarf on the head's base layer hides the hair drawn on the outer layer over it,
+// which would otherwise stick out of the helmet.
 public class SkinComposer {
 
     public static final int SIZE = 64;
@@ -51,8 +55,9 @@ public class SkinComposer {
     }
 
     // Composes a skin from these folders of cultures/ (none: only shared parts) and gender folder
-    // ("male" or "female"). Returns null when a required layer has no usable part.
-    public Composed compose(List<String> folders, String gender) throws IOException {
+    // ("male" or "female"), for the slim or classic arm model: parts drawn for the other model get their
+    // arms fitted (see SkinArms). Returns null when a required layer has no usable part.
+    public Composed compose(List<String> folders, String gender, boolean slim) throws IOException {
         BufferedImage canvas = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = canvas.createGraphics();
         graphics.setComposite(AlphaComposite.SrcOver);
@@ -69,7 +74,10 @@ public class SkinComposer {
                         return null;
                     continue;
                 }
-                graphics.drawImage(part.image(), 0, 0, null);
+                BufferedImage image = SkinArms.fit(part.image(), slim);
+                if(!used.isEmpty())
+                    hideOuterLayerUnder(canvas, image);
+                graphics.drawImage(image, 0, 0, null);
                 used.add(part.label());
             }
         }
@@ -83,6 +91,29 @@ public class SkinComposer {
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(canvas, "png", png);
         return new Composed(png.toByteArray(), used);
+    }
+
+    // Clears the outer layer of the canvas wherever the part covers the base layer under it.
+    private static void hideOuterLayerUnder(BufferedImage canvas, BufferedImage part) {
+        if(part.getWidth() != SIZE || part.getHeight() != SIZE)
+            return;
+        for(int y = 0; y < SIZE; y++)
+            for(int x = 0; x < SIZE; x++) {
+                if((part.getRGB(x, y) >>> 24) == 0)
+                    continue;
+                int[] outer = outerOf(x, y);
+                if(outer != null)
+                    canvas.setRGB(outer[0], outer[1], 0);
+            }
+    }
+
+    // The pixel of the outer layer over a pixel of the base layer, or null if it isn't on the base layer.
+    private static int[] outerOf(int x, int y) {
+        if(y < 16 && x < 32) return new int[] { x + 32, y };                    // head -> hat
+        if(y >= 16 && y < 32 && x < 56) return new int[] { x, y + 16 };         // right leg, body, right arm
+        if(y >= 48 && x >= 16 && x < 32) return new int[] { x - 16, y };        // left leg
+        if(y >= 48 && x >= 32 && x < 48) return new int[] { x + 16, y };        // left arm
+        return null;
     }
 
     private record Part(BufferedImage image, String label) {}
