@@ -1,7 +1,8 @@
 {
   "cultures": [
     "arab",
-    "dwarf"
+    "dwarf",
+    "crogk"
   ],
   "heads": {
     "cultures/arab/full/citizen/female/0000001.png": "skip",
@@ -31,6 +32,19 @@
     "cultures/arab/full/soldier/male/0000024.png": "skip",
     "cultures/arab/full/soldier/male/0000026.png": "skip",
     "cultures/arab/full/soldier/male/0000034.png": "skip",
+    "cultures/crogk/full/citizen/female/0009647.png": "skip",
+    "cultures/crogk/full/citizen/female/0009648.png": "skip",
+    "cultures/crogk/full/citizen/female/0009649.png": "skip",
+    "cultures/crogk/full/citizen/female/0009650.png": "skip",
+    "cultures/crogk/full/citizen/female/0009651.png": "skip",
+    "cultures/crogk/full/citizen/female/0009652.png": "skip",
+    "cultures/crogk/full/citizen/male/0009638.png": "skip",
+    "cultures/crogk/full/citizen/male/0009639.png": "skip",
+    "cultures/crogk/full/citizen/male/0009640.png": "skip",
+    "cultures/crogk/full/citizen/male/0009641.png": "skip",
+    "cultures/crogk/full/citizen/male/0009642.png": "skip",
+    "cultures/crogk/full/citizen/male/0009643.png": "skip",
+    "cultures/crogk/full/citizen/male/0009644.png": "skip",
     "cultures/dwarf/full/citizen/male/0001276.png": "skip",
     "cultures/dwarf/full/citizen/male/0001280.png": "skip",
     "cultures/dwarf/full/citizen/male/0001283.png": "skip",
@@ -158,7 +172,7 @@
     "cultures/roman/full/soldier/male/0003147.png": "skip",
     "cultures/roman/full/soldier/male/0003148.png": "skip"
   },
-  "last_number": 9637,
+  "last_number": 9652,
   "paint": {
     "bodies": 50,
     "clothes": 50,
