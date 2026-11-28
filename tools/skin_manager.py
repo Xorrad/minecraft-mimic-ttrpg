@@ -92,7 +92,7 @@ NO_TAG = "(no tag)"
 KEEP = "<keep>"   # shown in a field when the selected skins have different values: it leaves them as they are
 NAMEMC = "https://namemc.com"
 # The cultures tools/SkinPartsPainter.java can paint.
-PAINTED_CULTURES = ["medieval", "modern", "arab", "roman", "japan", "dwarf"]
+PAINTED_CULTURES = ["medieval", "modern", "arab", "roman", "japan", "dwarf", "greek", "indian", "vikinn", "breizhat"]
 ALL_CULTURES = "all cultures"
 NAME_PATTERN = re.compile(r"^[a-z0-9_-]+$")   # cultures, categories and tags: folder-like names
 
