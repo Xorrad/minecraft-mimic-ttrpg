@@ -7,6 +7,7 @@ import me.mimic.lib.ui.Item;
 import me.mimic.ttrpg.TTRPG;
 import me.mimic.ttrpg.configs.PluginConfig;
 import me.mimic.ttrpg.core.NpcSelection;
+import me.mimic.ttrpg.core.skins.SkinLibrary;
 import me.mimic.ttrpg.localization.Localization;
 import me.mimic.ttrpg.menus.CharacterMenu;
 import me.mimic.ttrpg.util.CitizensUtil;
@@ -97,6 +98,18 @@ public class NpcsCommand extends CommandGroup {
                 .playerOnly(true)
                 .param(CommandParameter.of("id", CommandParameter.Type.INT))
                 .execute(NpcsCommand::summon);
+
+        newSubCommand("skin")
+                .description("Give the selected NPCs a skin by its id (e.g. 0000042c)")
+                .playerOnly(true)
+                .param(CommandParameter.of("id", CommandParameter.Type.STRING))
+                .complete((sender, args) -> args.length == 1
+                        ? SkinLibrary.skinFiles().stream().map(SkinLibrary.SkinFile::id)
+                                .filter(id -> id.startsWith(args[0].toLowerCase())
+                                        || id.replaceFirst("^0+", "").startsWith(args[0].toLowerCase()))
+                                .limit(100).toList()
+                        : Collections.emptyList())
+                .execute(NpcsCommand::skin);
 
         newSubCommand("menu")
                 .description("Open an NPC's menu")
@@ -388,6 +401,38 @@ public class NpcsCommand extends CommandGroup {
     private static String plainName(String name) {
         String plain = org.bukkit.ChatColor.stripColor(org.bukkit.ChatColor.translateAlternateColorCodes('&', name));
         return (plain == null) ? "" : plain.toLowerCase();
+    }
+
+    // Gives every selected NPC the skin with this id: <n>b a body (with random clothes), <n>c clothes (on a
+    // random body), <n>f a full skin, <n> the full skin or else the body and clothes of skin n.
+    public static void skin(CommandSender sender, Object[] objects) {
+        Player player = (Player) sender;
+        String id = ((String) objects[0]).trim().toLowerCase();
+        List<NPC> selected = NpcSelection.get(player);
+        if(selected.isEmpty()) {
+            player.sendMessage(Localization.CMD_NPCS_NONE_SELECTED.format());
+            return;
+        }
+        if(!SkinLibrary.isSkinId(id)) {
+            player.sendMessage(Localization.CMD_NPCS_SKIN_NOT_FOUND.format(id));
+            return;
+        }
+        for(NPC npc : selected) {
+            SkinLibrary.Result result = SkinLibrary.setSkinById(npc, id, description -> {
+                if(description == null)
+                    player.sendMessage(Localization.SKIN_FAILED.format());
+                else
+                    player.sendMessage(Localization.SKIN_APPLIED.format(npc.getName(), description));
+            });
+            switch(result) {
+                case NOT_FOUND -> { player.sendMessage(Localization.CMD_NPCS_SKIN_NOT_FOUND.format(id)); return; }
+                case NO_MATCH -> player.sendMessage(Localization.CMD_NPCS_SKIN_NO_MATCH.format(id, npc.getName()));
+                case UPLOADING -> player.sendMessage(Localization.SKIN_UPLOADING.format());
+                case BUSY -> player.sendMessage(Localization.SKIN_BUSY.format(npc.getName()));
+                case FAILED -> player.sendMessage(Localization.SKIN_FAILED.format());
+                default -> {}
+            }
+        }
     }
 
     public static void openMenu(CommandSender sender, Object[] objects) {

@@ -33,7 +33,12 @@
                 <includes>
                     <include>plugin.yml</include>
                     <include>lang/**</include>
-                    <include>skins/**</include>
+                    <!-- Skins: the settings and the parts, not the source skins nor the previews. -->
+                    <include>skins/README.txt</include>
+                    <include>skins/layers.yml</include>
+                    <include>skins/cultures/**</include>
+                    <include>skins/skins.json</include>
+                    <include>skins/tags.json</include>
                 </includes>
             </resource>
         </resources>

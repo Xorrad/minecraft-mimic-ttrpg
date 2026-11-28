@@ -37,6 +37,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -116,7 +117,8 @@ public class CharacterMenu extends Menu {
                     // Open the confirmation on the next tick, once the click on this menu is handled.
                     Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> confirmRemoveSkin(p));
                 else
-                    this.pickRandomSkin(p);
+                    // Choose the category on the next tick, once the click on this menu is handled.
+                    Bukkit.getScheduler().runTask(TTRPG.getInstance(), () -> chooseSkinCategory(p));
                 return ItemClickResult.NO_RESULT;
             })
         );
@@ -432,10 +434,50 @@ public class CharacterMenu extends Menu {
                 .open(player);
     }
 
-    // Gives the NPC a skin for its culture and gender, if it has none yet.
-    private void pickRandomSkin(Player player) {
+    // Lets the player choose the category of the NPC's skin (citizen, soldier, noble...), the default one
+    // first, then gives it a random skin of that category. Without categories, gives it a skin right away.
+    private void chooseSkinCategory(Player player) {
+        if(!player.isOnline())
+            return;
+        Culture culture = npc.getOrAddTrait(CultureTrait.class).getCulture();
+        Gender gender = npc.getOrAddTrait(GenderTrait.class).getGender();
+        List<SkinLibrary.Category> categories = SkinLibrary.categories(culture, gender);
+        if(categories.size() <= 1) {
+            this.pickRandomSkin(player, categories.isEmpty() ? null : categories.getFirst().id());
+            return;
+        }
+
+        String defaultCategory = SkinLibrary.defaultCategory();
+        Menu menu = new Menu()
+                .title(Localization.MENU_TITLE_SKIN_CATEGORY.format(npc.getName()))
+                .size(Math.min(6, (categories.size() + 8) / 9))
+                .onClick((p, item, event) -> { return true; });
+        for(SkinLibrary.Category category : categories) {
+            boolean isDefault = category.id().equals(defaultCategory);
+            Item item = new Item()
+                    .material(category.icon())
+                    .name("§e" + category.name())
+                    .lore(isDefault
+                            ? new String[] { Localization.SKIN_CATEGORY_SELECT.format(category.name()), Localization.SKIN_CATEGORY_DEFAULT.format() }
+                            : new String[] { Localization.SKIN_CATEGORY_SELECT.format(category.name()) })
+                    .hideAttributes()
+                    .glow(isDefault)
+                    .leftClick((p, m) -> {
+                        menu.setClosed(true);
+                        this.reopen(p);
+                        this.pickRandomSkin(p, category.id());
+                        return ItemClickResult.NO_RESULT;
+                    });
+            menu.add(item);
+        }
+        menu.open(player);
+    }
+
+    // Gives the NPC a random skin of a category (null: the default one) for its culture and gender,
+    // if it has none yet.
+    private void pickRandomSkin(Player player, String category) {
         // The head in the menu shows the skin, so refresh it once the skin is applied.
-        SkinLibrary.pickSkinFor(npc, player, false, this::updateInfo);
+        SkinLibrary.pickSkinFor(npc, player, false, category, this::updateInfo);
     }
 
     // Add glass pane borders between specific rows.

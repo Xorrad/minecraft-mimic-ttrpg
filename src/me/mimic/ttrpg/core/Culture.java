@@ -13,6 +13,9 @@ public class Culture {
     // The folders of skins/cultures/ this culture's skin parts come from (the "skin" property in cultures.yml).
     // Empty means the culture's own folder.
     private List<String> skinFolders;
+    // The folders of skins/cultures/ this culture's bodies come from (the "body" property in cultures.yml),
+    // so cultures of the same skin colour can share bodies. Empty means the same as its skin folders.
+    private List<String> bodyFolders = List.of();
 
     public Culture(String id, String name, NamesManager namesManager) {
         this(id, name, namesManager, List.of());
@@ -53,7 +56,26 @@ public class Culture {
     }
 
     public void setSkinFolders(List<String> skinFolders) {
-        this.skinFolders = (skinFolders == null) ? List.of() : skinFolders.stream()
+        this.skinFolders = cleanFolders(skinFolders);
+    }
+
+    // The folders of skins/cultures/ the culture's bodies come from, in lowercase: those of its "body"
+    // property, or else its skin folders.
+    public List<String> getBodyFolders() {
+        return this.bodyFolders.isEmpty() ? this.getSkinFolders() : this.bodyFolders;
+    }
+
+    // Whether the culture's body folders were set with the "body" property.
+    public boolean hasBodyProperty() {
+        return !this.bodyFolders.isEmpty();
+    }
+
+    public void setBodyFolders(List<String> bodyFolders) {
+        this.bodyFolders = cleanFolders(bodyFolders);
+    }
+
+    private static List<String> cleanFolders(List<String> folders) {
+        return (folders == null) ? List.of() : folders.stream()
                 .filter(folder -> folder != null && !folder.isBlank())
                 .map(folder -> folder.trim().toLowerCase())
                 .distinct()
@@ -70,6 +92,10 @@ public class Culture {
             config.set(this.id + ".skin", null);
         else
             config.set(this.id + ".skin", (this.skinFolders.size() == 1) ? this.skinFolders.get(0) : this.skinFolders);
+        if(this.bodyFolders.isEmpty())
+            config.set(this.id + ".body", null);
+        else
+            config.set(this.id + ".body", (this.bodyFolders.size() == 1) ? this.bodyFolders.get(0) : this.bodyFolders);
 
         namesManager.saveConfig(this.id);
 

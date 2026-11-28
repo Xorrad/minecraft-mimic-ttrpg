@@ -265,6 +265,8 @@ public class CultureCommand extends CommandGroup {
         sender.sendMessage(Localization.CMD_CULTURE_INFO_NAME.format(culture.getName()));
         sender.sendMessage(Localization.CMD_CULTURE_INFO_SKIN.format(String.join(", ", culture.getSkinFolders().stream()
                 .map(folder -> "skins/cultures/" + folder).toList())));
+        sender.sendMessage(Localization.CMD_CULTURE_INFO_BODY.format(String.join(", ", culture.getBodyFolders().stream()
+                .map(folder -> "skins/cultures/" + folder + "/body").toList())));
         sender.sendMessage(Localization.CMD_CULTURE_INFO_NAMEMANAGER.format());
         for(String s : culture.getNameManager().getResume())
             sender.sendMessage("   " + s);

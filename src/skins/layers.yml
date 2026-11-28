@@ -22,3 +22,25 @@ layers:
 slim:
   male: false
   female: true
+
+# Categories of skins (see README.txt): a subfolder of a layer folder (e.g. cultures/medieval/clothes/soldier/)
+# or of male/ and female/ is a category. You choose one when creating an NPC (/char new <culture> <gender>
+# <category>) or giving it a skin from its menu. These are their names and icons in menus (any item);
+# folders not listed here still work, named after their folder.
+default-category: citizen
+categories:
+  citizen:
+    name: Citizen
+    icon: BREAD
+  soldier:
+    name: Soldier
+    icon: IRON_SWORD
+  noble:
+    name: Noble
+    icon: GOLDEN_HELMET
+  businessman:
+    name: Businessman
+    icon: CLOCK
+  clergy:
+    name: Clergy
+    icon: BOOK

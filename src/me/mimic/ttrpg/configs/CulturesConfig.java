@@ -31,7 +31,9 @@ public class CulturesConfig extends Config {
                 String name = getString(id + ".name");
                 NamesManager.Type nameManagerType = NamesManager.Type.valueOf(getString(id + ".name-manager.type").toUpperCase());
                 NamesManager namesManager = nameManagerType.getClazz().getConstructor(String.class).newInstance(id);
-                TTRPG.getInstance().cultures.put(id, new Culture(id, name, namesManager, skinFolders(id)));
+                Culture culture = new Culture(id, name, namesManager, folders(id + ".skin"));
+                culture.setBodyFolders(folders(id + ".body"));
+                TTRPG.getInstance().cultures.put(id, culture);
             }
             catch(Exception e) {
                 TTRPG.log(Level.INFO, "Could not load culture %s", id);
@@ -41,10 +43,10 @@ public class CulturesConfig extends Config {
         TTRPG.log(Level.INFO, "Loaded %d cultures", TTRPG.getInstance().cultures.size());
     }
 
-    // The "skin" property of a culture: the folders of skins/cultures/ its skin parts come from,
-    // written as one name ("skin: medieval") or a list ("skin: [medieval, roman]"). Empty if not set.
-    private List<String> skinFolders(String id) {
-        String key = id + ".skin";
+    // The "skin" property of a culture (the folders of skins/cultures/ its skin parts come from) or its
+    // "body" property (those its bodies come from, so cultures of the same skin colour can share bodies),
+    // written as one name ("skin: medieval") or a list ("body: [medieval, roman]"). Empty if not set.
+    private List<String> folders(String key) {
         if(isList(key))
             return getStringList(key);
         String folder = getString(key);

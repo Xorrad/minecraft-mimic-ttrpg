@@ -11,6 +11,8 @@ public class PluginConfig extends Config {
     private static final List<String> NAMEPLATE_STATES = List.of("true", "false", "hover");
     private static final String RIDING_SPEED = "riding.speed";
     private static final String RIDING_SPRINT_SPEED = "riding.sprint-speed";
+    private static final String SKINS_SYNC_FOLDER = "skins-sync-folder";
+    private static final String SKINS_FOLDER = "skins-folder";
 
     public PluginConfig() {
         super("config.yml");
@@ -25,6 +27,21 @@ public class PluginConfig extends Config {
         // 0.22 is about a player's walk, 0.32 a bit more than their sprint.
         set(RIDING_SPEED, 0.22);
         set(RIDING_SPRINT_SPEED, 0.32);
+        // A folder whose skin parts (its cultures/ folder) are copied to plugins/MimicTTRPG/skins/cultures/
+        // every few seconds while the server runs, e.g. the plugin's src/skins/ while making skins with
+        // tools/skin_manager.py. Empty: none.
+        set(SKINS_SYNC_FOLDER, "");
+        // The folder skins are read from, instead of plugins/MimicTTRPG/skins/ (e.g. the plugin's src/skins/,
+        // to use the skins being made with tools/skin_manager.py at once). Empty: plugins/MimicTTRPG/skins/.
+        set(SKINS_FOLDER, "");
+    }
+
+    public String getSkinsFolder() {
+        return getString(SKINS_FOLDER, "").trim();
+    }
+
+    public String getSkinsSyncFolder() {
+        return getString(SKINS_SYNC_FOLDER, "").trim();
     }
 
     public double getRidingSpeed() {

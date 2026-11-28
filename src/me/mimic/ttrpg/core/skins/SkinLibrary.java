@@ -12,6 +12,7 @@ import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.npc.NPC;
 import net.citizensnpcs.trait.SkinTrait;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -31,6 +32,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +43,8 @@ import java.util.logging.Level;
 //  - put together from skin parts, shared (parts/) or cultural (cultures/<folder>/, the culture's own folder
 //    or those of its "skin" property in cultures.yml), see SkinComposer;
 //  - or whole skins of each gender (male/, female/), used when no skin can be put together.
+// Skins come in categories (citizen, soldier, noble...): subfolders of the layer folders of parts, and of
+// male/ and female/ for whole skins. The categories' names and icons, and the default one, are in layers.yml.
 //
 // Player NPCs need a skin signed by Mojang, so each image is uploaded once through Citizens (to MineSkin),
 // and the signed texture is cached in skins/cache.yml by the image's hash, then reused.
@@ -53,6 +57,31 @@ public final class SkinLibrary {
     private static final String PARTS_FOLDER = "parts";
     private static final String CULTURES_FOLDER = "cultures";
     private static final String GENERATED_FOLDER = "generated";
+    // The skin parts bundled in the plugin's jar (made with tools/skin_manager.py), and the record of the
+    // ones copied to the server.
+    private static final String BUNDLED_PREFIX = FOLDER + "/" + CULTURES_FOLDER + "/";
+    // The skin manager's settings and tags, bundled too.
+    private static final List<String> BUNDLED_FILES = List.of(FOLDER + "/skins.json", FOLDER + "/tags.json");
+    private static final String BUNDLED_FILE = "bundled.yml";
+
+    // A category of skins: its folder name, and its name and icon in menus.
+    public record Category(String id, String name, Material icon) {}
+
+    // Used when layers.yml has no categories.
+    private static final String DEFAULT_CATEGORY = "citizen";
+    private static final Map<String, Category> DEFAULT_CATEGORIES = categoryMap(List.of(
+            new Category("citizen", "Citizen", Material.BREAD),
+            new Category("soldier", "Soldier", Material.IRON_SWORD),
+            new Category("noble", "Noble", Material.GOLDEN_HELMET),
+            new Category("businessman", "Businessman", Material.PAPER),
+            new Category("clergy", "Clergy", Material.BOOK)));
+
+    private static Map<String, Category> categoryMap(List<Category> categories) {
+        Map<String, Category> map = new LinkedHashMap<>();
+        for(Category category : categories)
+            map.put(category.id(), category);
+        return map;
+    }
 
     // Used when layers.yml has no layers. Matches the parts made by tools/SkinPartsGenerator.java.
     private static final List<SkinComposer.Layer> DEFAULT_LAYERS = List.of(
@@ -72,21 +101,49 @@ public final class SkinLibrary {
         ALREADY_HAS_SKIN,
         NO_SKINS,
         BUSY,
-        FAILED
+        FAILED,
+        // Setting a skin by id: no skin file has that id, or no part was found to go with it.
+        NOT_FOUND,
+        NO_MATCH
     }
 
-    private static File skinsFolder() {
+    // The skins: "skins-folder" of config.yml if set (e.g. the plugin's src/skins/, or another server's
+    // folder), else plugins/MimicTTRPG/skins/.
+    public static File skinsFolder() {
+        String setting = ((me.mimic.ttrpg.configs.PluginConfig) TTRPG.getInstance().getConfig("config")).getSkinsFolder();
+        return setting.isBlank() ? dataFolder() : new File(setting);
+    }
+
+    // The plugin's own skins folder, plugins/MimicTTRPG/skins/, which also keeps what the plugin makes and
+    // records (cache.yml, generated/, bundled.yml, synced.yml), even when "skins-folder" is set elsewhere.
+    private static File dataFolder() {
         return new File(TTRPG.getInstance().getDataFolder(), FOLDER);
     }
 
+    private static boolean hasOwnFolder() {
+        return !skinsFolder().getAbsoluteFile().equals(dataFolder().getAbsoluteFile());
+    }
+
     // Creates the skins folders, with the README and layers.yml, so server owners know where to put their images.
+    // With "skins-folder" set elsewhere, that folder is used as it is: nothing is created nor copied into it.
     public static void createFolders(Collection<Culture> cultures) {
+        dataFolder().mkdirs();
+        new File(dataFolder(), GENERATED_FOLDER).mkdirs();
+        if(hasOwnFolder()) {
+            TTRPG.getInstance().getLogger().info("Skins are read from " + skinsFolder().getAbsolutePath() + " (skins-folder of config.yml).");
+            if(!new File(skinsFolder(), CULTURES_FOLDER).isDirectory())
+                TTRPG.getInstance().getLogger().warning("The skins folder " + skinsFolder().getAbsolutePath() + " has no cultures/ folder.");
+            startFolderSync();
+            return;
+        }
         File skins = skinsFolder();
         skins.mkdirs();
         for(String file : List.of(README_FILE, LAYERS_FILE)) {
             if(!new File(skins, file).exists())
                 TTRPG.saveDefaultResource(FOLDER + "/" + file);
         }
+        syncBundledParts();
+        startFolderSync();
 
         for(Gender gender : Gender.values())
             new File(skins, genderFolder(gender)).mkdirs();
@@ -98,6 +155,309 @@ public final class SkinLibrary {
             for(String folder : culture.getSkinFolders())
                 new File(new File(skins, CULTURES_FOLDER), folder).mkdirs();
         new File(skins, GENERATED_FOLDER).mkdirs();
+    }
+
+    // Copies the skin parts bundled in the plugin to skins/cultures/, once per plugin version: the parts the
+    // server doesn't have, and new versions of the parts copied before that weren't changed since. Parts
+    // copied before that aren't bundled anymore are removed, unless they were changed. Parts added or
+    // changed on the server are never touched. skins/bundled.yml keeps the hash of each copied part.
+    private static void syncBundledParts() {
+        File skins = skinsFolder();
+        File recordFile = new File(skins, BUNDLED_FILE);
+        YamlConfiguration record = YamlConfiguration.loadConfiguration(recordFile);
+        String version = TTRPG.getInstance().getDescription().getVersion();
+        if(version.equals(record.getString("version")))
+            return;
+
+        // path -> hash of the copy made before
+        Map<String, String> copied = new java.util.HashMap<>();
+        for(String line : record.getStringList("files")) {
+            int space = line.lastIndexOf(' ');
+            if(space > 0)
+                copied.put(line.substring(0, space), line.substring(space + 1));
+        }
+
+        Map<String, String> now = new java.util.TreeMap<>();
+        int added = 0, updated = 0, removed = 0;
+        try(java.util.jar.JarFile jar = new java.util.jar.JarFile(new File(TTRPG.class.getProtectionDomain().getCodeSource().getLocation().toURI()))) {
+            for(java.util.jar.JarEntry entry : java.util.Collections.list(jar.entries())) {
+                String name = entry.getName();
+                boolean part = name.startsWith(BUNDLED_PREFIX) && name.toLowerCase().endsWith(".png");
+                if(entry.isDirectory() || !(part || BUNDLED_FILES.contains(name)))
+                    continue;
+                String path = name.substring(FOLDER.length() + 1);
+                byte[] bytes;
+                try(java.io.InputStream in = jar.getInputStream(entry)) {
+                    bytes = in.readAllBytes();
+                }
+                String hash = sha1(bytes);
+                File file = new File(skins, path);
+                if(!file.exists()) {
+                    file.getParentFile().mkdirs();
+                    Files.write(file.toPath(), bytes);
+                    added++;
+                }
+                else if(!hash.equals(sha1(Files.readAllBytes(file.toPath())))) {
+                    // Another version: replaced only if it's the copy made before, unchanged.
+                    String before = copied.get(path);
+                    if(before == null || !before.equals(sha1(Files.readAllBytes(file.toPath())))) {
+                        now.put(path, before);
+                        continue;
+                    }
+                    Files.write(file.toPath(), bytes);
+                    updated++;
+                }
+                now.put(path, hash);
+            }
+        }
+        catch(Exception e) {
+            TTRPG.getInstance().getLogger().log(Level.WARNING, "Could not copy the skin parts bundled in the plugin", e);
+            return;
+        }
+
+        for(Map.Entry<String, String> old : copied.entrySet()) {
+            if(now.containsKey(old.getKey()))
+                continue;
+            File file = new File(skins, old.getKey());
+            try {
+                if(file.exists() && old.getValue().equals(sha1(Files.readAllBytes(file.toPath())))) {
+                    Files.delete(file.toPath());
+                    removed++;
+                }
+            }
+            catch(IOException e) {
+                TTRPG.getInstance().getLogger().warning("Could not remove the old skin part " + old.getKey() + ": " + e.getMessage());
+            }
+        }
+
+        record.set("version", version);
+        record.set("files", now.entrySet().stream().filter(e -> e.getValue() != null).map(e -> e.getKey() + " " + e.getValue()).toList());
+        record.options().setHeader(List.of("The skin parts copied from the plugin, so updates only replace the unchanged ones.",
+                "Delete this file to have every bundled part copied again (changed ones are kept)."));
+        try {
+            record.save(recordFile);
+        }
+        catch(IOException e) {
+            TTRPG.getInstance().getLogger().warning("Could not save " + BUNDLED_FILE + ": " + e.getMessage());
+        }
+        if(added + updated + removed > 0)
+            TTRPG.getInstance().getLogger().info(String.format("Skin parts from the plugin: %d added, %d updated, %d removed.", added, updated, removed));
+    }
+
+    // ---- Skins by id ----
+
+    // A skin file of skins/cultures/: its id (its 7-digit number, and b, c or f for a body, clothes or full
+    // skin, e.g. 0000042c; leading zeros can be left out when typing it),
+    // its kind (body, clothes, full), culture, category (none for bodies) and gender.
+    public record SkinFile(File file, int number, String id, String kind, String culture, String category, String gender) {}
+
+    private static final String CLOTHES_LAYER = "clothes";
+    private static final java.util.regex.Pattern ID_PATTERN = java.util.regex.Pattern.compile("^0*(\\d+)([bcf]?)$");
+
+    // Every skin file of skins/cultures/ named by a number, read from disk each time, so new ones count at once.
+    public static List<SkinFile> skinFiles() {
+        List<SkinFile> list = new ArrayList<>();
+        File[] cultures = new File(skinsFolder(), CULTURES_FOLDER).listFiles(File::isDirectory);
+        if(cultures == null)
+            return list;
+        for(File culture : cultures) {
+            for(String kind : List.of(SkinComposer.BODY_LAYER, CLOTHES_LAYER, SkinComposer.FULL_FOLDER)) {
+                File root = new File(culture, kind);
+                if(!root.isDirectory())
+                    continue;
+                try(java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(root.toPath())) {
+                    walk.filter(path -> path.getFileName().toString().toLowerCase().endsWith(".png")).forEach(path -> {
+                        String name = path.getFileName().toString();
+                        String stem = name.substring(0, name.length() - 4);
+                        if(stem.isEmpty() || !stem.chars().allMatch(Character::isDigit))
+                            return;
+                        int number = Integer.parseInt(stem);
+                        // Between the kind's folder and the file: [category/]gender/
+                        String gender = "", category = "";
+                        for(java.nio.file.Path part : root.toPath().relativize(path.getParent())) {
+                            String folder = part.toString().toLowerCase();
+                            if(folder.equals("male") || folder.equals("female"))
+                                gender = folder;
+                            else if(category.isEmpty())
+                                category = folder;
+                        }
+                        list.add(new SkinFile(path.toFile(), number, String.format("%07d", number) + kind.substring(0, 1), kind,
+                                culture.getName().toLowerCase(), category, gender));
+                    });
+                }
+                catch(IOException e) {
+                    TTRPG.getInstance().getLogger().warning("Could not list the skins of " + root + ": " + e.getMessage());
+                }
+            }
+        }
+        list.sort(java.util.Comparator.comparingInt(SkinFile::number).thenComparing(SkinFile::id));
+        return list;
+    }
+
+    // Whether this looks like a skin id: a number, optionally followed by b, c or f.
+    public static boolean isSkinId(String id) {
+        return id != null && ID_PATTERN.matcher(id.trim().toLowerCase()).matches();
+    }
+
+    // Gives the NPC the skin with this id, replacing its skin:
+    //   <n>f  the full skin n (as it was drawn);
+    //   <n>b  the body n, with random clothes of the NPC's culture (else of the body's culture);
+    //   <n>c  the clothes n, on a random body of the NPC's culture (else of the clothes' culture);
+    //   <n>   the full skin n if there is one, else its body and clothes.
+    // Clothes are of the default category; parts are of the gender of the one chosen.
+    public static Result setSkinById(NPC npc, String id, Consumer<String> onDone) {
+        java.util.regex.Matcher m = ID_PATTERN.matcher(id == null ? "" : id.trim().toLowerCase());
+        if(!m.matches())
+            return Result.NOT_FOUND;
+        if(pending.contains(npc.getId()))
+            return Result.BUSY;
+        int number = Integer.parseInt(m.group(1));
+        String letter = m.group(2);
+        SkinFile body = null, clothes = null, full = null;
+        for(SkinFile file : skinFiles()) {
+            if(file.number() != number)
+                continue;
+            switch(file.kind()) {
+                case SkinComposer.BODY_LAYER -> body = (body == null) ? file : body;
+                case CLOTHES_LAYER -> clothes = (clothes == null) ? file : clothes;
+                default -> full = (full == null) ? file : full;
+            }
+        }
+
+        LayersConfig config = loadLayers();
+        SkinComposer composer = new SkinComposer(new File(skinsFolder(), PARTS_FOLDER), new File(skinsFolder(), CULTURES_FOLDER),
+                config.layers(), MathUtil.random, message -> TTRPG.getInstance().getLogger().warning(message));
+        Culture culture = npc.getOrAddTrait(CultureTrait.class).getCulture();
+        List<File> files;
+        SkinFile chosen;
+        switch(letter) {
+            case "f" -> { chosen = full; files = (full == null) ? null : List.of(full.file()); }
+            case "b" -> { chosen = body; files = (body == null) ? null : withClothes(composer, body, culture, config); }
+            case "c" -> { chosen = clothes; files = (clothes == null) ? null : withBody(composer, clothes, culture); }
+            default -> {
+                if(full != null) { chosen = full; files = List.of(full.file()); }
+                else if(body != null && clothes != null && body.gender().equals(clothes.gender())) { chosen = body; files = List.of(body.file(), clothes.file()); }
+                else if(body != null) { chosen = body; files = withClothes(composer, body, culture, config); }
+                else if(clothes != null) { chosen = clothes; files = withBody(composer, clothes, culture); }
+                else { chosen = null; files = null; }
+            }
+        }
+        if(chosen == null)
+            return Result.NOT_FOUND;
+        if(files == null)
+            return Result.NO_MATCH;
+
+        Gender gender = "female".equals(chosen.gender()) ? Gender.FEMALE : Gender.MALE;
+        SkinComposer.Composed composed;
+        try {
+            composed = composer.composeFiles(files, config.isSlim(gender));
+        }
+        catch(IOException e) {
+            TTRPG.getInstance().getLogger().log(Level.WARNING, "Could not put the skin " + id + " together", e);
+            return Result.FAILED;
+        }
+        if(composed == null)
+            return Result.FAILED;
+
+        removeSkin(npc);
+        String hash = sha1(composed.png());
+        saveGenerated(hash, composed.png());
+        return applyImage(npc, composed.png(), hash, config.isSlim(gender), "id " + chosen.id() + ": " + String.join(", ", composed.parts()), onDone);
+    }
+
+    // The body, then random clothes to go with it, or null if there are none.
+    private static List<File> withClothes(SkinComposer composer, SkinFile body, Culture culture, LayersConfig config) {
+        List<File> options = (culture == null) ? List.of()
+                : composer.partsOf(CLOTHES_LAYER, culture.getSkinFolders(), body.gender(), config.defaultCategory());
+        if(options.isEmpty())
+            options = composer.partsOf(CLOTHES_LAYER, List.of(body.culture()), body.gender(), config.defaultCategory());
+        if(options.isEmpty())
+            return null;
+        return List.of(body.file(), options.get(MathUtil.random.nextInt(options.size())));
+    }
+
+    // A random body to go under the clothes, then the clothes, or null if there are none.
+    private static List<File> withBody(SkinComposer composer, SkinFile clothes, Culture culture) {
+        List<File> options = (culture == null) ? List.of()
+                : composer.partsOf(SkinComposer.BODY_LAYER, culture.getBodyFolders(), clothes.gender(), null);
+        if(options.isEmpty())
+            options = composer.partsOf(SkinComposer.BODY_LAYER, List.of(clothes.culture()), clothes.gender(), null);
+        if(options.isEmpty())
+            return null;
+        return List.of(options.get(MathUtil.random.nextInt(options.size())), clothes.file());
+    }
+
+    // ---- Syncing a folder of skins while the server runs ----
+
+    // The record of the files copied from the sync folder, so those removed there are removed here too.
+    private static final String SYNCED_FILE = "synced.yml";
+    private static org.bukkit.scheduler.BukkitTask syncTask;
+
+    // With "skins-sync-folder" set in config.yml (e.g. the plugin's src/skins/ folder, or its cultures/),
+    // the parts of that folder's cultures/ are copied to skins/cultures/ every few seconds while the server
+    // runs: new and changed ones are copied, and those removed there are removed here. NPCs get them at once.
+    private static void startFolderSync() {
+        if(syncTask != null)
+            syncTask.cancel();
+        syncTask = Bukkit.getScheduler().runTaskTimerAsynchronously(TTRPG.getInstance(), SkinLibrary::syncFolder, 40L, 100L);
+    }
+
+    private static synchronized void syncFolder() {
+        String setting = ((me.mimic.ttrpg.configs.PluginConfig) TTRPG.getInstance().getConfig("config")).getSkinsSyncFolder();
+        if(setting.isBlank())
+            return;
+        File folder = new File(setting);
+        File source = new File(folder, CULTURES_FOLDER).isDirectory() ? new File(folder, CULTURES_FOLDER) : folder;
+        if(!source.isDirectory())
+            return;
+        File target = new File(skinsFolder(), CULTURES_FOLDER);
+        File recordFile = new File(dataFolder(), SYNCED_FILE);
+        YamlConfiguration record = YamlConfiguration.loadConfiguration(recordFile);
+        Set<String> before = new HashSet<>(record.getStringList("files"));
+        Set<String> now = new HashSet<>();
+        int copied = 0, removed = 0;
+        try(java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(source.toPath())) {
+            for(java.nio.file.Path path : (Iterable<java.nio.file.Path>) walk::iterator) {
+                if(!Files.isRegularFile(path) || !path.toString().toLowerCase().endsWith(".png"))
+                    continue;
+                String rel = source.toPath().relativize(path).toString().replace(File.separatorChar, '/');
+                now.add(rel);
+                java.nio.file.Path to = new File(target, rel).toPath();
+                if(Files.exists(to) && Files.size(to) == Files.size(path)
+                        && Files.getLastModifiedTime(to).equals(Files.getLastModifiedTime(path)))
+                    continue;
+                Files.createDirectories(to.getParent());
+                Files.copy(path, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
+                copied++;
+            }
+        }
+        catch(IOException e) {
+            TTRPG.getInstance().getLogger().warning("Could not sync the skins of " + source + ": " + e.getMessage());
+            return;
+        }
+        for(String rel : before) {
+            if(now.contains(rel))
+                continue;
+            try {
+                if(Files.deleteIfExists(new File(target, rel).toPath()))
+                    removed++;
+            }
+            catch(IOException e) {
+                TTRPG.getInstance().getLogger().warning("Could not remove the synced skin " + rel + ": " + e.getMessage());
+            }
+        }
+        if(copied + removed == 0 && before.equals(now))
+            return;
+        record.set("folder", source.getAbsolutePath());
+        record.set("files", new ArrayList<>(new java.util.TreeSet<>(now)));
+        try {
+            record.save(recordFile);
+        }
+        catch(IOException e) {
+            TTRPG.getInstance().getLogger().warning("Could not save " + SYNCED_FILE + ": " + e.getMessage());
+        }
+        if(copied + removed > 0)
+            TTRPG.getInstance().getLogger().info(String.format("Skins synced from %s: %d copied, %d removed.", source, copied, removed));
     }
 
     public static boolean hasSkin(NPC npc) {
@@ -112,23 +472,71 @@ public final class SkinLibrary {
         saveNPCs();
     }
 
-    // Gives the NPC a skin, unless it already has one: put together from the parts of its culture's skin
-    // folders (or the shared parts if culture is null) and gender, or else a whole skin of its gender.
-    // onDone runs on the main thread, with a description of the skin, or null if it failed.
+    // The default category of skins, from layers.yml (citizen unless changed).
+    public static String defaultCategory() {
+        return loadLayers().defaultCategory();
+    }
+
+    // The categories of skins there are for a culture (null: only shared parts) and gender, the default
+    // first, then those of layers.yml in its order, then the others by name. Empty when the skins aren't
+    // sorted in categories.
+    public static List<Category> categories(Culture culture, Gender gender) {
+        LayersConfig config = loadLayers();
+        File skins = skinsFolder();
+        SkinComposer composer = new SkinComposer(new File(skins, PARTS_FOLDER), new File(skins, CULTURES_FOLDER),
+                config.layers(), MathUtil.random, message -> {});
+        Set<String> ids = new HashSet<>(composer.categories((culture == null) ? List.of() : culture.getSkinFolders(), genderFolder(gender)));
+        File[] wholeSkinFolders = new File(skins, genderFolder(gender)).listFiles(File::isDirectory);
+        if(wholeSkinFolders != null)
+            for(File folder : wholeSkinFolders)
+                if(hasPngs(folder))
+                    ids.add(folder.getName().toLowerCase());
+
+        List<Category> categories = new ArrayList<>();
+        if(ids.remove(config.defaultCategory()))
+            categories.add(config.category(config.defaultCategory()));
+        for(String id : config.categories().keySet())
+            if(ids.remove(id))
+                categories.add(config.category(id));
+        ids.stream().sorted().forEach(id -> categories.add(config.category(id)));
+        return categories;
+    }
+
+    // The category of skins with this id: its name and icon from layers.yml, or made up from its id.
+    public static Category category(String id) {
+        return loadLayers().category(id);
+    }
+
+    private static boolean hasPngs(File folder) {
+        File[] files = folder.listFiles((dir, name) -> name.toLowerCase().endsWith(".png"));
+        return files != null && files.length > 0;
+    }
+
+    // Gives the NPC a skin of the default category (see below).
     public static Result pickSkin(NPC npc, Culture culture, Gender gender, Consumer<String> onDone) {
+        return pickSkin(npc, culture, gender, null, onDone);
+    }
+
+    // Gives the NPC a skin of a category (null: the default one), unless it already has one: put together
+    // from the parts of its culture's skin folders (or the shared parts if culture is null) and gender, or
+    // else a whole skin of its gender.
+    // onDone runs on the main thread, with a description of the skin, or null if it failed.
+    public static Result pickSkin(NPC npc, Culture culture, Gender gender, String category, Consumer<String> onDone) {
         if(hasSkin(npc))
             return Result.ALREADY_HAS_SKIN;
         if(pending.contains(npc.getId()))
             return Result.BUSY;
 
         LayersConfig config = loadLayers();
+        String chosen = (category == null || category.isBlank()) ? config.defaultCategory() : category.toLowerCase();
         File skins = skinsFolder();
         SkinComposer composer = new SkinComposer(new File(skins, PARTS_FOLDER), new File(skins, CULTURES_FOLDER),
                 config.layers(), MathUtil.random, message -> TTRPG.getInstance().getLogger().warning(message));
 
         SkinComposer.Composed composed;
         try {
-            composed = composer.compose((culture == null) ? List.of() : culture.getSkinFolders(), genderFolder(gender), config.isSlim(gender));
+            composed = composer.compose((culture == null) ? List.of() : culture.getSkinFolders(),
+                    (culture == null) ? List.of() : culture.getBodyFolders(), genderFolder(gender), chosen, config.isSlim(gender));
         }
         catch(IOException e) {
             TTRPG.getInstance().getLogger().log(Level.WARNING, "Could not put a skin together", e);
@@ -136,7 +544,7 @@ public final class SkinLibrary {
         }
 
         if(composed == null)
-            return applyWholeSkin(npc, gender, onDone);
+            return applyWholeSkin(npc, gender, chosen, onDone);
 
         String hash = sha1(composed.png());
         saveGenerated(hash, composed.png());
@@ -148,10 +556,15 @@ public final class SkinLibrary {
     // onApplied runs once the skin is applied. With quietIfNoSkins, nothing is said when no skins are set up,
     // e.g. when creating NPCs on a server that doesn't use this.
     public static void pickSkinFor(NPC npc, Player player, boolean quietIfNoSkins, Runnable onApplied) {
+        pickSkinFor(npc, player, quietIfNoSkins, null, onApplied);
+    }
+
+    // The same, for a category of skins (null: the default one).
+    public static void pickSkinFor(NPC npc, Player player, boolean quietIfNoSkins, String category, Runnable onApplied) {
         Culture culture = npc.getOrAddTrait(CultureTrait.class).getCulture();
         Gender gender = npc.getOrAddTrait(GenderTrait.class).getGender();
 
-        Result result = pickSkin(npc, culture, gender, description -> {
+        Result result = pickSkin(npc, culture, gender, category, description -> {
             if(description == null) {
                 player.sendMessage(Localization.SKIN_FAILED.format());
                 return;
@@ -166,7 +579,7 @@ public final class SkinLibrary {
             case NO_SKINS -> {
                 if(!quietIfNoSkins)
                     player.sendMessage(Localization.SKIN_NONE_AVAILABLE.format(npc.getName(),
-                            "plugins/" + TTRPG.getInstance().getName() + "/" + FOLDER + "/" + README_FILE));
+                            new File(skinsFolder(), README_FILE).getPath()));
             }
             case BUSY -> player.sendMessage(Localization.SKIN_BUSY.format(npc.getName()));
             case FAILED -> player.sendMessage(Localization.SKIN_FAILED.format());
@@ -174,9 +587,12 @@ public final class SkinLibrary {
         }
     }
 
-    // A random whole skin from male/ or female/.
-    private static Result applyWholeSkin(NPC npc, Gender gender, Consumer<String> onDone) {
-        File[] files = new File(skinsFolder(), genderFolder(gender)).listFiles((dir, name) -> name.toLowerCase().endsWith(".png"));
+    // A random whole skin from male/<category>/ or female/<category>/, else from male/ or female/.
+    private static Result applyWholeSkin(NPC npc, Gender gender, String category, Consumer<String> onDone) {
+        File genderFolder = new File(skinsFolder(), genderFolder(gender));
+        File categoryFolder = new File(genderFolder, category);
+        File folder = hasPngs(categoryFolder) ? categoryFolder : genderFolder;
+        File[] files = folder.listFiles((dir, name) -> name.toLowerCase().endsWith(".png"));
         if(files == null || files.length == 0)
             return Result.NO_SKINS;
         File file = files[MathUtil.random.nextInt(files.length)];
@@ -191,7 +607,8 @@ public final class SkinLibrary {
         }
         boolean slim = file.getName().toLowerCase().contains("slim");
         image = fitArms(image, slim, file.getName());
-        return applyImage(npc, image, sha1(image), slim, genderFolder(gender) + "/" + file.getName(), onDone);
+        String path = skinsFolder().toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
+        return applyImage(npc, image, sha1(image), slim, path, onDone);
     }
 
     // The skin with its arms fitted to the model (see SkinArms), e.g. a skin drawn for slim arms without
@@ -273,10 +690,19 @@ public final class SkinLibrary {
         }
     }
 
-    // The layers of put-together skins and the arm model of each gender, from layers.yml.
-    record LayersConfig(List<SkinComposer.Layer> layers, boolean slimMale, boolean slimFemale) {
+    // The layers of put-together skins, the arm model of each gender and the categories, from layers.yml.
+    record LayersConfig(List<SkinComposer.Layer> layers, boolean slimMale, boolean slimFemale,
+                        String defaultCategory, Map<String, Category> categories) {
         boolean isSlim(Gender gender) {
             return (gender == Gender.FEMALE) ? this.slimFemale : this.slimMale;
+        }
+
+        Category category(String id) {
+            Category category = this.categories.get(id);
+            if(category != null)
+                return category;
+            String name = id.isEmpty() ? id : Character.toUpperCase(id.charAt(0)) + id.substring(1).replace('_', ' ');
+            return new Category(id, name, Material.LEATHER_CHESTPLATE);
         }
     }
 
@@ -296,7 +722,25 @@ public final class SkinLibrary {
         if(layers.isEmpty())
             layers = DEFAULT_LAYERS;
 
-        return new LayersConfig(layers, yaml.getBoolean("slim.male", false), yaml.getBoolean("slim.female", true));
+        Map<String, Category> categories = new LinkedHashMap<>();
+        ConfigurationSection categorySection = yaml.getConfigurationSection("categories");
+        if(categorySection != null) {
+            for(String id : categorySection.getKeys(false)) {
+                String key = id.toLowerCase();
+                Category fallback = DEFAULT_CATEGORIES.get(key);
+                String name = categorySection.getString(id + ".name", (fallback != null) ? fallback.name() : id);
+                Material icon = Material.matchMaterial(categorySection.getString(id + ".icon", ""));
+                if(icon == null || !icon.isItem())
+                    icon = (fallback != null) ? fallback.icon() : Material.LEATHER_CHESTPLATE;
+                categories.put(key, new Category(key, name, icon));
+            }
+        }
+        if(categories.isEmpty())
+            categories = DEFAULT_CATEGORIES;
+        String defaultCategory = yaml.getString("default-category", DEFAULT_CATEGORY).toLowerCase();
+
+        return new LayersConfig(layers, yaml.getBoolean("slim.male", false), yaml.getBoolean("slim.female", true),
+                defaultCategory, categories);
     }
 
     private static String genderFolder(Gender gender) {
@@ -305,7 +749,7 @@ public final class SkinLibrary {
 
     // Keeps a copy of each put-together skin, so server owners can see how they look.
     private static void saveGenerated(String hash, byte[] png) {
-        File file = new File(new File(skinsFolder(), GENERATED_FOLDER), hash + ".png");
+        File file = new File(new File(dataFolder(), GENERATED_FOLDER), hash + ".png");
         if(file.exists())
             return;
         try {
@@ -318,7 +762,7 @@ public final class SkinLibrary {
     }
 
     private static File cacheFile() {
-        return new File(skinsFolder(), CACHE_FILE);
+        return new File(dataFolder(), CACHE_FILE);
     }
 
     private static YamlConfiguration loadCache() {

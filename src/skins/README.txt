@@ -1,7 +1,7 @@
 SKINS OF NPCs
 =============
 
-When an NPC is created with /char new, or when the Skin button of the NPC menu is clicked,
+When an NPC is created with /char new, or when the head of the NPC menu is right-clicked,
 the NPC gets a skin in one of these two ways:
 
 1. PUT TOGETHER FROM PARTS (if there are parts for every required layer, see layers.yml)
@@ -15,48 +15,88 @@ the NPC gets a skin in one of these two ways:
    So an NPC gets the face of one skin and the clothes of another: the skin showing between its
    clothes always matches its face, and its helmet always matches its armour.
 
-   Parts shared by every culture:     parts/<layer>/
-   Parts of a culture:                cultures/<culture id in lowercase>/<layer>/
-   For a layer, a culture that has its own parts only uses those; otherwise it uses the shared ones.
-
-   SHARING CLOTHES BETWEEN CULTURES
-   The folders of cultures/ don't have to be named after a culture: a culture can take its parts from
-   other folders with the "skin" property of cultures.yml, one folder or a list. For example:
-       FRENCH:
-         name: French
-         skin: medieval              # uses cultures/medieval/
-       ENGLISH:
-         name: English
-         skin: [medieval, peasant]   # uses cultures/medieval/ and cultures/peasant/ together
-   French and English NPCs then share the clothes of cultures/medieval/. Without "skin", a culture
-   uses its own folder, cultures/<culture id in lowercase>/. /culture info shows a culture's folders.
-
-   In each layer folder, put parts for one gender in male/ or female/, and parts for both directly
-   in the layer folder.
-
-   Bodies usually go in parts/, so every culture shares the same faces, and clothes in cultures/.
-   Examples:
-     parts/body/male/farmer.png                  a man's face and body, for every culture
-     cultures/roman/clothes/male/legionary.png   the armour of a Roman soldier
-     cultures/arab/clothes/female/abaya.png      an Arab woman's clothes
-
-   Female skins use the slim arm model and male skins the classic one, unless changed in layers.yml,
-   so draw each gender's parts for its model.
+   Parts of a culture:
+     cultures/<culture>/body/<gender>/<number>.png
+     cultures/<culture>/clothes/<category>/<gender>/<number>.png
+   Whole skins of a culture (the originals the parts were cut from), also picked for NPCs:
+     cultures/<culture>/full/<category>/<gender>/<number>.png
+   A full skin is picked instead of a put-together one as often as any single outfit: with F full skins
+   and C clothes for the NPC's culture, category and gender, F / (F + C) of the time.
+   Parts shared by every culture, used by a culture that has none of its own for a layer:
+     parts/<layer>/[<category>/]<gender>/
+   Female skins use the slim arm model and male skins the classic one, unless changed in layers.yml.
    Each put-together skin is saved in generated/, so you can check how it looks.
 
-   MAKING PARTS FROM WHOLE SKINS
-   The plugin's source has a tool that cuts whole skins into body and clothes parts:
-   tools/SkinPartsGenerator.java. It finds the bare skin by the colour of each skin's face, and tells
-   headwear from hair by the colours the head shares with the outfit.
-   List each skin's theme (culture) and gender in parts_mapping.tsv next to the skins, run
-       java tools/SkinPartsGenerator.java <folder of skins>
-   and copy the cultures/ and parts/ folders it makes into this folder. It puts every body in parts/
-   (shared) and the clothes in cultures/<theme>/. It also converts the arms
-   to each gender's model and old 64x32 skins to 64x64. In previews/, it shows sample combinations
-   and how each skin was split.
+   SKIN IDS
+   The 7-digit number in a file's name (e.g. 0000042.png) is its skin's id, unique among all cultures:
+   a skin's body, clothes and full skin share it. /npcs skin <id> gives the selected NPCs a skin by id:
+     0000042b   body 42, with random clothes of the NPC's culture (or of the body's culture)
+     0000042c   clothes 42, on a random body of the NPC's culture (or of the clothes' culture)
+     0000042f   the full skin 42
+     0000042    the full skin 42 if there is one, else body 42 with clothes 42
+   Leading zeros can be left out (42c).
+
+   ANOTHER SKINS FOLDER
+   With skins-folder set in config.yml (e.g. the plugin's src/skins/), skins are read from that folder
+   instead of this one, as it is: nothing is copied into it. cache.yml and generated/ stay here.
+
+   NEW SKINS WHILE THE SERVER RUNS
+   Skins are read from these folders each time one is picked, so new files are used at once.
+   With skins-sync-folder set in config.yml (e.g. the plugin's src/skins/ folder), the parts of that
+   folder's cultures/ are copied here every few seconds: new and changed ones, and those removed there
+   are removed here (synced.yml keeps track of them).
+
+   PARTS THAT COME WITH THE PLUGIN
+   The plugin comes with parts in cultures/: they're copied here once for each new version of the
+   plugin. Parts you changed, and parts you added, are never replaced or removed; parts the plugin
+   copied before and that you didn't change are updated (or removed if the new version hasn't them).
+   bundled.yml keeps track of what was copied: delete it to have every part copied again.
+
+   SHARING CLOTHES AND BODIES BETWEEN CULTURES (cultures.yml)
+   The folders of cultures/ don't have to be named after a culture:
+     skin   the folders a culture's clothes (and other layers) come from, one folder or a list
+     body   the folders its bodies come from, so cultures of the same skin colour share faces
+            (without it, the same folders as "skin")
+   For example:
+       FRENCH:
+         name: French
+         skin: medieval                 # clothes of cultures/medieval/
+         body: [medieval, roman]        # bodies of cultures/medieval/ and cultures/roman/
+       ENGLISH:
+         name: English
+         skin: [medieval, peasant]      # cultures/medieval/ and cultures/peasant/ together
+   Without "skin", a culture uses its own folder, cultures/<culture id in lowercase>/.
+   /culture info shows a culture's folders.
+
+   CATEGORIES (citizen, soldier, noble, businessman, clergy...)
+   Clothes are sorted by what the NPC is: cultures/<culture>/clothes/<category>/<gender>/.
+   The category is chosen when creating an NPC (/char new <culture> <gender> <category>, citizen if left
+   out) or when giving it a skin from its menu (right-click its head, then pick a category). Only the
+   categories that have parts for the NPC's culture and gender are offered.
+   For a category, a layer uses the culture's parts of that category, else the shared ones of that
+   category, else the parts outside any category. So bodies, outside any category, go with every one.
+   The default category and each category's name and icon in menus are in layers.yml; folder names are
+   in lowercase.
+
+   When a part covers the base layer, it hides the outer layer of the parts under it: a helmet or a
+   headscarf hides the hair drawn on the outer layer of the head, so long hair never sticks out of it.
+
+   MAKING PARTS (in the plugin's source)
+   The parts are made from whole skins with tools/skin_manager.py, which shows them all, adds them (also
+   from NameMC), sorts them and runs the two tools:
+     tools/SkinPartsGenerator.java  cuts each source skin into a body and clothes: it finds the bare skin
+                                    by the colour of the face, and tells headwear from hair by the colours
+                                    the head shares with the outfit
+     tools/SkinPartsPainter.java    paints new bodies (every skin tone, many hairstyles, beards) and
+                                    everyday clothes of the cultures medieval, modern, arab, roman, japan, dwarf
+   In the plugin's source, src/skins/cultures/ holds them all: the full skins (the originals, numbered,
+   cut by the generator into the body and clothes of the same number) and the painted parts (numbers
+   with no full skin). Settings (how each skin's head is split) are in skins.json and tags in tags.json,
+   next to cultures/ (and bundled with it). Previews are in src/skins/previews/.
 
 2. A WHOLE SKIN (if no skin could be put together)
-   A random image from male/ or female/, depending on the NPC's gender.
+   A random image from male/ or female/, depending on the NPC's gender: from its category's subfolder
+   (e.g. male/soldier/) if there is one with images, else directly from male/ or female/.
    A file with "slim" in its name (e.g. anna_slim.png) uses the slim arm model.
 
 Skins are uploaded to MineSkin (through Citizens) to be signed, which can take a few seconds.
