@@ -31,3 +31,9 @@ bin/
 target/
 
 minecraft_skins
+# Skin manager (tools/skin_manager.py): the NameMC browser profile, removed skins, the painter's work folder
+/.namemc_browser/
+/src/skins/_removed/
+/src/skins/_painting/
+/tools/.mimic_skin_manager.json
+/src/skins/previews/
