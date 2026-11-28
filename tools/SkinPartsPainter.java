@@ -17,7 +17,10 @@ import java.util.*;
  *            Cultures can also share bodies with the "body" property in cultures.yml.
  *   clothes  everyday clothes of a culture and nothing else (no face): medieval tunics, dresses and aprons,
  *            modern shirts and jeans, Arab thobes and abayas, Roman tunics and stolas, Japanese kimonos,
- *            dwarven tunics with chainmail, big belts, aprons and heavy boots.
+ *            dwarven tunics with chainmail, big belts, aprons and heavy boots, Greek chitons and himations,
+ *            and kurtas, turbans, saris and salwar kameez (greek), American Indian buckskin, beadwork,
+ *            breechcloths, moccasins and blankets (indian), Viking tunics, furs and apron dresses with
+ *            oval brooches, Celtic and Scottish kilts, plaids and tartan shawls (breizhat).
  *            Bare skin (hands, neck, legs under a skirt) is left transparent. Only Arab clothes cover the
  *            head (keffiyehs and hijabs), on some of them. They're "citizen" clothes.
  *
@@ -37,12 +40,14 @@ import java.util.*;
 public class SkinPartsPainter {
 
     static final int SIZE = 64;
-    static final List<String> THEMES = List.of("medieval", "modern", "arab", "roman", "japan", "dwarf");
+    static final List<String> THEMES = List.of("medieval", "modern", "arab", "roman", "japan", "dwarf",
+            "greek", "indian", "vikinn", "breizhat");
     static final List<String> GENDERS = List.of("male", "female");
     // The skin tones of each culture's bodies: the palest and darkest index in Bodies.SKIN_TONES.
     static final Map<String, int[]> CULTURE_TONES = Map.of(
             "medieval", new int[] {0, 3}, "modern", new int[] {0, 10}, "arab", new int[] {5, 8},
-            "roman", new int[] {3, 7}, "japan", new int[] {2, 5}, "dwarf", new int[] {1, 5});
+            "roman", new int[] {3, 7}, "japan", new int[] {2, 5}, "dwarf", new int[] {1, 5},
+            "greek", new int[] {2, 6}, "indian", new int[] {4, 7}, "vikinn", new int[] {0, 2}, "breizhat", new int[] {0, 3});
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
@@ -476,7 +481,15 @@ public class SkinPartsPainter {
             int young = dwarf ? hex(pick(random, DWARF_HAIR)) : weighted(random, HAIR_COLOURS, darkness);
             int hair = old ? oldHair(random, young) : young;
             Style style = pick(random, female ? FEMALE_STYLES : MALE_STYLES);
-            if (female && !dwarf) {
+            if (culture.equals("indian")) {
+                // American Indians: black or very dark hair, long or braided.
+                hair = old ? oldHair(random, hex(0x231E1E)) : hex(pick(random, List.of(0x1E1A1A, 0x231E1E, 0x231E1E, 0x2A2420, 0x3C2A1E)));
+                List<String> wanted = female ? List.of("two braids", "long", "long braid", "middle part", "knee length", "waist length")
+                        : List.of("long", "long", "ponytail", "middle part", "medium");
+                String name = pick(random, wanted);
+                style = (female ? FEMALE_STYLES : MALE_STYLES).stream().filter(st -> st.name().equals(name)).findFirst().orElse(style);
+            }
+            else if (female && !dwarf) {
                 // Long hair for most women.
                 boolean elaborate = chance(random, 0.8);
                 List<Style> pool = FEMALE_STYLES.stream().filter(st -> (isLong(st) || isUpdo(st)) == elaborate).toList();
@@ -1358,6 +1371,14 @@ public class SkinPartsPainter {
                 case "roman" -> { if (female) romanFemale(o); else romanMale(o); }
                 case "japan" -> { if (female) japanFemale(o); else japanMale(o); }
                 case "dwarf" -> { if (female) dwarfFemale(o); else dwarfMale(o); }
+                case "greek" -> {
+                    // Half chitons and himations, half kurtas, saris and salwar kameez.
+                    if (chance(random, 0.5)) { if (female) greekFemale(o); else greekMale(o); }
+                    else { if (female) southAsianFemale(o); else southAsianMale(o); }
+                }
+                case "indian" -> { if (female) nativeFemale(o); else nativeMale(o); }
+                case "vikinn" -> { if (female) vikingFemale(o); else vikingMale(o); }
+                case "breizhat" -> { if (female) celticFemale(o); else celticMale(o); }
                 default -> throw new IllegalArgumentException(theme);
             }
             return o.c.image;
@@ -1893,6 +1914,430 @@ public class SkinPartsPainter {
 
         static final List<Integer> ROMAN_TUNICS = List.of(0xEAE2CC, 0xE0D6BA, 0xD8CCB0, 0x9A3A2A, 0x8A6A44, 0x6A7A9A, 0xB08A48, 0x7A8A5A, 0xA0522D);
         static final List<Integer> ROMAN_STOLAS = List.of(0xA8C0D8, 0xE0B050, 0xD8A0A0, 0x9AB08A, 0xEAE2CC, 0xB8A0C8, 0xC87A50, 0x7A9AB0);
+
+        // ---- Greek ----
+
+        static final List<Integer> GREEK_CLOTHS = List.of(0xF0ECE0, 0xEAE2CC, 0xE0D6BA, 0xC8A060, 0x6A88B0, 0xA84A3A, 0x7A9A7A, 0xD8B890, 0x9A6A9A);
+
+        // A band of Greek key (meander) on two rows of a box, from row `row`.
+        static void meander(Outfit o, Box box, int row, int colour) {
+            o.c.sides(box, row, row + 1, (side, col, r, w) -> {
+                int k = Math.floorMod(col, 4), top = r - row;
+                boolean on = top == 0 ? k != 3 : (k == 0 || k == 2);
+                return on ? jitter(colour, 0.03, o.random) : 0;
+            });
+        }
+
+        // A himation: a large cloth draped across the body, over the left shoulder and arm.
+        static void himation(Outfit o, Fabric cloth, int down) {
+            Random random = o.random;
+            o.c.sides(JACKET, 0, 11, (s, col, row, w) -> {
+                boolean on = switch (s) {
+                    case FRONT -> col + row >= 5 && col + row <= 12;
+                    case BACK -> (7 - col) + row >= 3;
+                    case LEFT -> true;
+                    default -> row >= 5;
+                };
+                return on ? cloth(cloth, s, col, row, random) : 0;
+            });
+            o.c.top(JACKET, (s, col, row, w) -> col >= 4 ? cloth(cloth, s, col, row, random) : 0);
+            Box leftSleeve = leftSleeve(o.c.aw());
+            o.c.sides(leftSleeve, 0, 5, o.hemmed(cloth, 5));
+            o.c.top(leftSleeve, o.fabric(cloth));
+            o.c.sides(LPANTS, 0, down, o.hemmed(cloth, down));
+        }
+
+        static void greekMale(Outfit o) {
+            Random random = o.random;
+            Fabric chiton = f(random, GREEK_CLOTHS, LINEN);
+            int leather = hex(pick(random, LEATHERS));
+            o.sandals(leather, chance(random, 0.6));
+            o.legs(chiton, 0, 3, false, false);
+            o.torso(chiton, 0, 11, ROUND);
+            o.sleeves(chiton, 0, pick(random, List.of(1, 2, 3)), false, true);
+            int hem = pick(random, List.of(4, 5, 6));
+            o.skirt(chiton, hem);
+            int border = hex(pick(random, List.of(0x2A3458, 0x8A2A22, 0xC8A040, 0x2A2A2A)));
+            if (chance(random, 0.4)) for (Box b : List.of(RPANTS, LPANTS)) meander(o, b, hem - 1, border);
+            // A cord around the waist.
+            o.c.sides(BODY, 7, 7, (s, col, row, w) -> jitter(mul(chiton.colour(), 0.7), 0.04, random));
+            if (chance(random, 0.45)) himation(o, f(random, GREEK_CLOTHS, WOOL), 8);
+            else if (chance(random, 0.25)) o.cloak(f(random, GREEK_CLOTHS, WOOL), 5, hex(0xC8A040));   // chlamys
+        }
+
+        static void greekFemale(Outfit o) {
+            Random random = o.random;
+            Fabric peplos = f(random, GREEK_CLOTHS, LINEN);
+            o.sandals(hex(pick(random, LEATHERS)), false);
+            o.legs(peplos, 0, 10, false, false);
+            o.torso(peplos, 0, 11, pick(random, List.of(ROUND, V, SCOOP)));
+            o.sleeves(peplos, 0, chance(random, 0.6) ? 2 : 4, false, true);
+            o.skirt(peplos, 10);
+            // A girdle under the bust, and folds of the overfold at the waist.
+            int girdle = chance(random, 0.5) ? hex(0xC8A040) : mul(peplos.colour(), 0.6);
+            o.c.sides(BODY, 3, 3, (s, col, row, w) -> jitter(girdle, 0.03, random));
+            o.c.sides(JACKET, 6, 7, (s, col, row, w) -> s == FRONT || s == BACK ? jitter(mul(peplos.colour(), row == 7 ? 0.85 : 1.03), 0.03, random) : 0);
+            if (chance(random, 0.4))
+                for (Box b : List.of(RPANTS, LPANTS)) meander(o, b, 8, hex(pick(random, List.of(0x2A3458, 0x8A2A22, 0xC8A040))));
+            if (chance(random, 0.45)) himation(o, f(random, GREEK_CLOTHS, WOOL), 9);
+        }
+
+        // ---- South Asian (painted for "greek", with the chitons) ----
+
+        static final List<Integer> INDIAN_BRIGHT = List.of(0xE07A10, 0xC81E5A, 0x1E8A5A, 0x1E8AA8, 0xB01E1E, 0xE0B020, 0x6A2A8A, 0xF0E0C0, 0x2A3A8A);
+        static final int GOLD = 0xFFC8A040;
+
+        static void southAsianMale(Outfit o) {
+            Random random = o.random;
+            Fabric kurta = new Fabric(hex(pick(random, List.of(0xF0ECE0, 0xE8E0C8, 0xD8C8A0, 0xE07A10, 0x1E8AA8, 0x6A2A8A, 0xB01E1E, 0x8A7A5A))), SILK);
+            Fabric pyjama = new Fabric(hex(pick(random, List.of(0xF0ECE0, 0xEAE2CC, 0xD8D0C0, 0xC8B890))), LINEN);
+            o.legs(pyjama, 0, 10, false, false);
+            o.shoes(new Fabric(hex(pick(random, List.of(0x8A5A2A, 0xC8A040, 0x5A2A1E))), LEATHER), 11);   // mojari
+            o.torso(kurta, 0, 11, HIGH);
+            for (int row = 0; row < 5; row++) o.c.at(BODY, FRONT, 3, row, mul(kurta.colour(), row % 2 == 0 ? 0.75 : 0.9));
+            o.sleeves(kurta, 0, 9, false, true);
+            o.skirt(kurta, pick(random, List.of(5, 6, 7)));   // the kurta down to the knees
+            if (chance(random, 0.35)) {
+                // A short sleeveless jacket.
+                Fabric vest = new Fabric(hex(pick(random, INDIAN_BRIGHT)), SILK);
+                o.c.sides(JACKET, 0, 8, (s, col, row, w) -> s == FRONT && (col == 3 || col == 4) ? 0
+                        : s == FRONT && (col == 2 || col == 5) ? jitter(GOLD, 0.04, random) : cloth(vest, s, col, row, random));
+            }
+            if (chance(random, 0.35)) {
+                // A turban, wrapped around the head.
+                int turban = hex(pick(random, INDIAN_BRIGHT));
+                Paint wrap = (side, col, row, w) -> jitter(mul(turban, Math.floorMod(col + row * 2, 3) == 0 ? 0.85 : 1.05), 0.03, random);
+                o.c.top(HAT, wrap);
+                o.c.sides(HAT, 0, 2, wrap);
+                o.c.top(HEAD, wrap);
+                o.c.sides(HEAD, 0, 1, wrap);
+                if (chance(random, 0.5)) o.c.at(HAT, FRONT, 4, 1, GOLD);   // a jewel
+            }
+        }
+
+        static void southAsianFemale(Outfit o) {
+            Random random = o.random;
+            int main = hex(pick(random, INDIAN_BRIGHT)), second = hex(pick(random, INDIAN_BRIGHT));
+            o.shoes(new Fabric(hex(pick(random, List.of(0xC8A040, 0x8A5A2A, 0xB01E1E))), SILK), 11);
+            if (chance(random, 0.55)) {
+                // A sari: a short blouse (choli), the bare midriff, the long skirt, and the pallu draped
+                // across the body over the left shoulder, with a gold border.
+                Fabric choli = new Fabric(second, SILK), sari = new Fabric(main, SILK);
+                o.torso(choli, 0, 4, SCOOP);
+                o.sleeves(choli, 0, 2, false, true);
+                o.torso(sari, 9, 11, HIGH);
+                o.legs(sari, 0, 10, false, false);
+                o.skirt(sari, 10);
+                for (Box b : List.of(RPANTS, LPANTS)) o.c.sides(b, 10, 10, (s, col, row, w) -> jitter(GOLD, 0.04, random));
+                o.c.sides(JACKET, 0, 11, (s, col, row, w) -> {
+                    boolean on = switch (s) {
+                        case FRONT -> col + row >= 6 && col + row <= 11;
+                        case BACK -> (7 - col) + row >= 2 && (7 - col) + row <= 9;
+                        case LEFT -> row <= 9;
+                        default -> false;
+                    };
+                    if (!on) return 0;
+                    boolean edge = s == FRONT && (col + row == 6 || col + row == 11);
+                    return edge ? jitter(GOLD, 0.04, random) : cloth(sari, s, col, row, random);
+                });
+                o.c.top(JACKET, (s, col, row, w) -> col >= 4 ? cloth(sari, s, col, row, random) : 0);
+                Box leftSleeve = leftSleeve(o.c.aw());
+                o.c.sides(leftSleeve, 0, 3, o.fabric(sari));
+                o.c.top(leftSleeve, o.fabric(sari));
+            }
+            else {
+                // Salwar kameez: a long tunic, loose trousers, a dupatta over the shoulders.
+                Fabric kameez = new Fabric(main, chance(random, 0.4) ? FLORAL : SILK, GOLD);
+                Fabric salwar = new Fabric(second, SILK);
+                o.legs(salwar, 0, 10, false, false);
+                o.torso(kameez, 0, 11, pick(random, List.of(ROUND, V)));
+                o.sleeves(kameez, 0, pick(random, List.of(6, 9)), false, true);
+                o.skirt(kameez, pick(random, List.of(5, 6, 7)));
+                int dupatta = hex(pick(random, INDIAN_BRIGHT));
+                o.c.sides(JACKET, 0, 2, (s, col, row, w) -> s == BACK || row == 0 ? jitter(dupatta, 0.03, random) : 0);
+                o.c.sides(JACKET, 0, 9, (s, col, row, w) -> s == FRONT && (col == 0 || col == 7) ? jitter(row == 9 ? GOLD : dupatta, 0.03, random) : 0);
+            }
+        }
+
+        // ---- American Indian (indian) ----
+
+        static final List<Integer> BUCKSKIN = List.of(0xC8A47A, 0xB8946A, 0xA8845A, 0xD4B48A, 0x9A7450);
+        static final List<Integer> BEADS = List.of(0x2AA8A0, 0xB01E1E, 0xF0ECE0, 0x1E1E22, 0xE0B020, 0x2A4AA8);
+
+        // A band of beadwork on a row: a repeating pattern of three colours.
+        static void beadwork(Outfit o, Box box, int row, int[] colours) {
+            o.c.sides(box, row, row, (side, col, r, w) -> jitter(colours[Math.floorMod(col, colours.length)], 0.02, o.random));
+        }
+
+        // Fringes: every other pixel of a row of the outer layer, a shade darker.
+        static void fringe(Outfit o, Box box, int row, int colour) {
+            o.c.sides(box, row, row, (side, col, r, w) -> col % 2 == 0 ? jitter(mul(colour, 0.85), 0.04, o.random) : 0);
+        }
+
+        // Moccasins, with a beaded top.
+        static void moccasins(Outfit o, int leather, int[] beads) {
+            for (Box b : List.of(RLEG, LLEG)) {
+                o.c.wrap(b, 10, 11, (side, col, row, w) -> jitter(mul(leather, row == 11 || side == BOTTOM ? 0.8 : 1), 0.04, o.random));
+                o.c.sides(b, 10, 10, (side, col, row, w) -> side == FRONT ? jitter(beads[col % beads.length], 0.02, o.random) : 0);
+            }
+        }
+
+        // A woven blanket: bands and zigzags of a few colours.
+        static Paint blanket(Outfit o) {
+            int[] colours = { hex(pick(o.random, List.of(0xB01E1E, 0x8A2A22, 0x2A3458))), hex(0xF0ECE0), hex(0x1E1E22),
+                    hex(pick(o.random, List.of(0xE0B020, 0x2AA8A0, 0x7A5A3A))) };
+            return (side, col, row, w) -> {
+                int band = Math.floorMod(row, 6);
+                int c = band < 2 ? colours[0] : band == 2 ? colours[2] : Math.floorMod(col + row, 4) == 0 ? colours[3] : colours[1];
+                return jitter(mul(c, side == FRONT ? 1 : 0.92), 0.03, o.random);
+            };
+        }
+
+        static void nativeMale(Outfit o) {
+            Random random = o.random;
+            Fabric buckskin = new Fabric(hex(pick(random, BUCKSKIN)), LEATHER);
+            int[] beads = { hex(pick(random, BEADS)), hex(pick(random, BEADS)), hex(pick(random, BEADS)) };
+            // Buckskin leggings with a fringe down the outer side, and moccasins.
+            o.legs(buckskin, 0, 9, false, false);
+            o.c.sides(RPANTS, 2, 9, (side, col, row, w) -> side == RIGHT && col == 0 && row % 2 == 0 ? jitter(mul(buckskin.colour(), 0.85), 0.04, random) : 0);
+            o.c.sides(LPANTS, 2, 9, (side, col, row, w) -> side == LEFT && col == 3 && row % 2 == 0 ? jitter(mul(buckskin.colour(), 0.85), 0.04, random) : 0);
+            moccasins(o, mul(buckskin.colour(), 0.85), beads);
+            // A breechcloth hanging in front and behind.
+            int cloth = hex(pick(random, List.of(0xB01E1E, 0x2A3458, 0x1E1E22, 0xF0ECE0, 0x2AA8A0)));
+            for (Box b : List.of(RPANTS, LPANTS))
+                o.c.sides(b, 0, 6, (side, col, row, w) -> (side == FRONT && (b == RPANTS ? col >= 2 : col <= 1)) || (side == BACK && (b == RPANTS ? col <= 1 : col >= 2))
+                        ? jitter(mul(cloth, row == 6 ? 0.85 : 1), 0.04, random) : 0);
+            if (chance(random, 0.7)) {
+                // A buckskin shirt, fringed along the arms, with a beaded band across the chest.
+                o.torso(buckskin, 0, 11, V);
+                o.sleeves(buckskin, 0, 9, false, true);
+                for (Box b : o.c.sleeves()) o.c.sides(b, 1, 9, (side, col, row, w) -> side == BACK && row % 2 == 1 ? jitter(mul(buckskin.colour(), 0.85), 0.04, random) : 0);
+                beadwork(o, BODY, 3, beads);
+                for (Box b : o.c.arms()) beadwork(o, b, 2, beads);
+            }
+            else {
+                // Bare-chested, with a breastplate of bone beads.
+                o.c.sides(BODY, 9, 11, o.fabric(buckskin));
+                for (int row = 1; row <= 7; row++)
+                    for (int col = 1; col <= 6; col++)
+                        o.c.at(JACKET, FRONT, col, row, jitter(col % 2 == 1 ? hex(0xE8DCC0) : mul(buckskin.colour(), 0.7), 0.03, random));
+            }
+            o.belt(8, mul(buckskin.colour(), 0.6), hex(0xB8B8B8));
+            if (chance(random, 0.6)) {
+                // A cloth headband (Apache), tied at the back.
+                int band = hex(pick(random, List.of(0xB01E1E, 0xF0ECE0, 0x2A3458, 0xE0B020)));
+                o.c.sides(HAT, 1, 2, (side, col, row, w) -> jitter(mul(band, row == 2 ? 0.85 : 1), 0.03, random));
+                o.c.at(HAT, BACK, 3, 3, band);
+                o.c.at(HAT, BACK, 4, 4, band);
+            }
+            if (chance(random, 0.3)) {
+                // A feather at the back of the head.
+                for (int row = 0; row <= 3; row++) o.c.at(HAT, BACK, 5, row, jitter(row == 0 ? hex(0x1E1E22) : hex(0xF0ECE0), 0.03, random));
+            }
+            if (chance(random, 0.2)) {
+                // A blanket over the shoulders.
+                Paint wool = blanket(o);
+                o.c.wrap(JACKET, 0, 9, (side, col, row, w) -> side == FRONT && col >= 2 && col <= 5 ? 0 : wool.at(side, col, row, w));
+                for (Box b : o.c.sleeves()) o.c.sides(b, 0, 5, wool);
+            }
+        }
+
+        static void nativeFemale(Outfit o) {
+            Random random = o.random;
+            Fabric buckskin = new Fabric(hex(pick(random, BUCKSKIN)), LEATHER);
+            int[] beads = { hex(pick(random, BEADS)), hex(pick(random, BEADS)), hex(pick(random, BEADS)) };
+            // A buckskin dress down to the calves, fringed at the hem and the sleeves, with a beaded yoke.
+            o.legs(buckskin, 0, 7, false, false);
+            o.torso(buckskin, 0, 11, ROUND);
+            o.sleeves(buckskin, 0, pick(random, List.of(4, 6)), false, true);
+            o.skirt(buckskin, 7);
+            for (Box b : List.of(RPANTS, LPANTS)) fringe(o, b, 8, buckskin.colour());
+            for (Box b : o.c.sleeves()) o.c.sides(b, 0, 5, (side, col, row, w) -> side == BACK || (side != FRONT && row >= 4) ? (row % 2 == 1 ? jitter(mul(buckskin.colour(), 0.85), 0.04, random) : 0) : 0);
+            for (int row = 0; row <= 2; row++) beadwork(o, JACKET, row, row == 1 ? new int[] {beads[1], beads[2]} : beads);
+            o.c.top(JACKET, (side, col, row, w) -> jitter(beads[Math.floorMod(col, 3)], 0.02, random));
+            // Leggings or bare legs, and moccasins or tall moccasin boots.
+            if (chance(random, 0.5)) o.legs(new Fabric(mul(buckskin.colour(), 0.9), LEATHER), 8, 9, false, false);
+            moccasins(o, mul(buckskin.colour(), 0.85), beads);
+            if (chance(random, 0.6)) {
+                // A belt of silver conchos.
+                o.c.sides(BODY, 7, 7, (side, col, row, w) -> jitter(col % 3 == 1 ? hex(0xC8C8C8) : hex(0x3A2A1E), 0.03, random));
+            }
+            if (chance(random, 0.3)) {
+                // A blanket shawl.
+                Paint wool = blanket(o);
+                o.c.wrap(JACKET, 0, 8, (side, col, row, w) -> side == FRONT && col >= 2 && col <= 5 && row > 0 ? 0 : wool.at(side, col, row, w));
+                for (Box b : o.c.sleeves()) o.c.sides(b, 0, 4, wool);
+            }
+        }
+
+        // ---- Viking ----
+
+        static final List<Integer> VIKING_WOOL = List.of(0x6A5A44, 0x5A4A3A, 0x7A2A22, 0x3E4A5A, 0x4A5A3A, 0x8A7A5A, 0x5A5450, 0x7A5A3A);
+
+        // A tablet-woven band on a row: small repeating diamonds of two colours.
+        static void wovenBand(Outfit o, Box box, int row, int colour, int colour2) {
+            o.c.sides(box, row, row, (side, col, r, w) -> jitter(Math.floorMod(col, 3) == 1 ? colour2 : colour, 0.03, o.random));
+        }
+
+        static void vikingMale(Outfit o) {
+            Random random = o.random;
+            Fabric tunic = f(random, VIKING_WOOL, WOOL), trousers = f(random, MEDIEVAL_DARK, WOOL);
+            Fabric leather = f(random, LEATHERS, LEATHER), linen = f(random, LINENS, LINEN);
+            int band = hex(pick(random, List.of(0xC8A040, 0x8A2A22, 0x2A3458, 0xD8CCB0))), band2 = hex(pick(random, List.of(0x2A2A2A, 0xD8CCB0, 0x2E4A2E)));
+            o.legs(trousers, 0, 11, false, false);
+            // Leg wraps (winingas) from the knee down.
+            for (Box b : List.of(RLEG, LLEG))
+                o.c.sides(b, 5, 9, (s, col, row, w) -> Math.floorMod(col + row, 3) == 0 ? mul(cloth(linen, s, col, row, random), 0.78) : cloth(linen, s, col, row, random));
+            o.shoes(leather, 10);
+            o.torso(tunic, 0, 11, pick(random, List.of(ROUND, V)));
+            o.sleeves(tunic, 0, 9, false, true);
+            int hem = pick(random, List.of(3, 4, 5));
+            o.skirt(tunic, hem);
+            o.legs(tunic, 0, 2, false, false);
+            if (chance(random, 0.6)) {
+                for (Box b : List.of(RPANTS, LPANTS)) wovenBand(o, b, hem, band, band2);
+                for (Box b : o.c.arms()) wovenBand(o, b, 9, band, band2);
+                o.c.sides(BODY, 0, 0, (s, col, row, w) -> s == FRONT && !(col == 3 || col == 4) ? jitter(band, 0.03, random) : 0);
+            }
+            o.belt(8, leather.colour(), hex(pick(random, METALS)));
+            if (chance(random, 0.5)) for (Box b : o.c.arms()) o.c.sides(b, 4, 4, (s, col, row, w) -> jitter(GOLD, 0.04, random));   // arm rings
+            double over = random.nextDouble();
+            if (over < 0.3) {
+                // A fur cloak over the shoulders.
+                int fur = hex(pick(random, FURS));
+                o.c.wrap(JACKET, 0, 11, (s, col, row, w) -> s == FRONT && col >= 1 && col <= 6 && row > 1 ? 0
+                        : jitter(mul(fur, Math.floorMod(col * 3 + row, 4) == 0 ? 0.8 : 1), 0.1, random));
+                for (Box b : o.c.sleeves()) { o.c.sides(b, 0, 2, (s, col, row, w) -> jitter(fur, 0.1, random)); o.c.top(b, (s, col, row, w) -> jitter(fur, 0.1, random)); }
+            }
+            else if (over < 0.5) o.cloak(f(random, VIKING_WOOL, WOOL), 9, hex(pick(random, METALS)));
+            else if (over < 0.6) chainmail(o, 3);
+        }
+
+        static void vikingFemale(Outfit o) {
+            Random random = o.random;
+            Fabric under = f(random, LINENS, LINEN), dress = f(random, VIKING_WOOL, WOOL);
+            int brooch = hex(pick(random, List.of(0xC8A040, 0xB8A050, 0xA8A8A8)));
+            o.legs(under, 0, 10, false, false);
+            o.shoes(f(random, LEATHERS, LEATHER), 11);
+            o.torso(under, 0, 11, ROUND);
+            o.sleeves(under, 0, 9, false, true);
+            // The apron dress (hangerock): straps over the shoulders, front and back panels to the ankles.
+            o.c.sides(JACKET, 1, 11, (s, col, row, w) -> s == FRONT || s == BACK ? cloth(dress, s, col, row, random) : 0);
+            o.c.sides(JACKET, 0, 0, (s, col, row, w) -> (s == FRONT || s == BACK) && (col == 1 || col == 6) ? cloth(dress, s, col, row, random) : 0);
+            for (Box b : List.of(RPANTS, LPANTS))
+                o.c.sides(b, 0, 9, (s, col, row, w) -> s == FRONT || s == BACK ? o.hemmed(dress, 9).at(s, col, row, w) : 0);
+            // Two oval brooches, with strings of beads between them.
+            for (int row = 1; row <= 2; row++) {
+                o.c.at(JACKET, FRONT, 1, row, jitter(brooch, 0.04, random));
+                o.c.at(JACKET, FRONT, 6, row, jitter(brooch, 0.04, random));
+            }
+            int[] beads = {hex(0x2A8A8A), hex(0xB01E1E), hex(0xE0B020), hex(0x2A3A8A)};
+            for (int col = 2; col <= 5; col++) o.c.at(JACKET, FRONT, col, 3 + (col == 2 || col == 5 ? 0 : 1), beads[col - 2]);
+            if (chance(random, 0.5)) for (Box b : List.of(RPANTS, LPANTS)) wovenBand(o, b, 9, hex(0xC8A040), mul(dress.colour(), 0.6));
+            if (chance(random, 0.35)) {
+                Fabric shawl = f(random, VIKING_WOOL, WOOL);
+                o.c.wrap(JACKET, 0, 2, o.hemmed(shawl, 2));
+                o.sleeves(shawl, 0, 2, true, true);
+            }
+        }
+
+        // ---- Celtic and Scottish (Breizhat) ----
+
+        static final List<int[]> TARTANS = List.of(
+                new int[] {0x2A3A6A, 0x1E5A3A, 0xB01E1E},   // blue, green, a red line
+                new int[] {0xA01E1E, 0x1E1E2A, 0xE0C040},   // red, black, a yellow line
+                new int[] {0x1E4A2E, 0x2A2A4A, 0xE8E0D0},   // green, navy, a white line
+                new int[] {0x6A4A2A, 0x3A4A3A, 0xC88A3A},   // brown hunting tartan
+                new int[] {0x5A5A62, 0x2A2A30, 0xB01E1E},   // grey, a red line
+                new int[] {0x7A2A4A, 0x2A3A5A, 0xD8D8D8});
+
+        // A tartan: crossing stripes of two colours, the crossings darker, with a thin line of a third.
+        static Paint tartan(Outfit o, int[] colours) {
+            return (side, col, row, w) -> {
+                boolean v = Math.floorMod(col, 4) < 2, h = Math.floorMod(row, 4) < 2;
+                int c = v && h ? mul(colours[1], 0.85) : (v || h) ? mix(colours[0], colours[1], 0.5) : colours[0];
+                if (Math.floorMod(col, 8) == 6 || Math.floorMod(row, 8) == 6) c = mix(c, colours[2], 0.7);
+                double light = side == FRONT || side == TOP ? 1 : side == BACK ? 0.93 : 0.9;
+                return jitter(mul(c, light), 0.03, o.random);
+            };
+        }
+
+        static void celticMale(Outfit o) {
+            Random random = o.random;
+            Paint plaid = tartan(o, pick(random, TARTANS));
+            Fabric shirt = f(random, LINENS, LINEN), leather = f(random, LEATHERS, LEATHER);
+            // Long socks to the knee with a garter flash, and brogues.
+            Fabric socks = new Fabric(hex(pick(random, List.of(0xE8E0D0, 0x5A5A5E, 0x3A4A3A, 0x7A2A22))), KNIT);
+            o.legs(socks, 5, 9, false, false);
+            for (Box b : List.of(RLEG, LLEG)) o.c.sides(b, 6, 6, (s, col, row, w) -> s == RIGHT || s == LEFT ? jitter(hex(0xB01E1E), 0.03, random) : 0);
+            o.shoes(leather, 10);
+            // The kilt, from the waist to the knee, pleated at the back.
+            o.c.sides(BODY, 10, 11, plaid);
+            o.c.bottom(BODY, plaid);
+            for (Box b : List.of(RLEG, LLEG)) o.c.wrap(b, 0, 4, plaid);
+            for (Box b : List.of(RPANTS, LPANTS))
+                o.c.wrap(b, 0, 4, (s, col, row, w) -> {
+                    int p = plaid.at(s, col, row, w);
+                    return s == BACK && col % 2 == 1 ? mul(p, 0.85) : row == 4 ? mul(p, 0.9) : p;
+                });
+            // A sporran on the front of the kilt.
+            o.block(RPANTS, FRONT, 2, 3, 0, 2, o.fabric(leather));
+            o.block(LPANTS, FRONT, 0, 1, 0, 2, o.fabric(leather));
+            o.torso(shirt, 0, 9, pick(random, List.of(ROUND, V, DEEP_V)));
+            o.sleeves(shirt, 0, 9, false, true);
+            o.belt(9, leather.colour(), hex(pick(random, METALS)));
+            double over = random.nextDouble();
+            if (over < 0.45) {
+                // The plaid: the same tartan over the left shoulder, across the chest and down the back.
+                o.c.sides(JACKET, 0, 9, (s, col, row, w) -> {
+                    boolean on = switch (s) {
+                        case FRONT -> col + row >= 7 && col + row <= 11;
+                        case BACK -> true;
+                        case LEFT -> true;
+                        default -> false;
+                    };
+                    return on ? plaid.at(s, col, row, w) : 0;
+                });
+                o.c.top(JACKET, (s, col, row, w) -> col >= 4 ? plaid.at(s, col, row, w) : 0);
+                o.c.at(JACKET, FRONT, 6, 1, hex(0xB8B8B8));   // the brooch
+            }
+            else if (over < 0.7) waistcoat(o, hex(pick(random, METALS)));
+            else if (over < 0.85) o.c.sides(JACKET, 0, 9, (s, col, row, w) -> s == FRONT && col >= 2 && col <= 5 ? 0
+                    : jitter(mul(hex(0x3A3A40), s == FRONT ? 1 : 0.92), 0.04, random));   // a dark jacket
+        }
+
+        static void celticFemale(Outfit o) {
+            Random random = o.random;
+            int[] colours = pick(random, TARTANS);
+            Paint plaid = tartan(o, colours);
+            Fabric blouse = f(random, LINENS, LINEN), leather = f(random, LEATHERS, LEATHER);
+            o.shoes(leather, 11);
+            o.torso(blouse, 0, 11, pick(random, List.of(SCOOP, ROUND)));
+            o.sleeves(blouse, 0, 9, false, true);
+            if (chance(random, 0.6)) {
+                // A long tartan skirt.
+                for (Box b : List.of(RLEG, LLEG)) o.c.wrap(b, 0, 10, plaid);
+                for (Box b : List.of(RPANTS, LPANTS)) o.c.wrap(b, 0, 10, plaid);
+                o.c.sides(BODY, 9, 11, plaid);
+            }
+            else {
+                Fabric dress = new Fabric(colours[0], WOOL);
+                o.legs(dress, 0, 10, false, false);
+                o.skirt(dress, 10);
+                o.c.sides(BODY, 9, 11, o.fabric(dress));
+            }
+            // A laced bodice.
+            Fabric bodice = chance(random, 0.5) ? new Fabric(colours[1], WOOL) : f(random, MEDIEVAL_DARK, WOOL);
+            o.c.sides(JACKET, 2, 8, o.fabric(bodice));
+            o.lacing(2, 7, blouse.colour(), mul(bodice.colour(), 0.7));
+            if (chance(random, 0.55)) {
+                // An arisaid: a tartan shawl over the shoulders, held by a brooch.
+                o.c.wrap(JACKET, 0, 3, (s, col, row, w) -> s == FRONT && col >= 2 && col <= 5 && row > 0 ? 0 : plaid.at(s, col, row, w));
+                o.sleeves(new Fabric(colours[0], WOOL), 0, 2, true, false);
+                o.c.at(JACKET, FRONT, 1, 2, hex(0xB8B8B8));
+            }
+            if (chance(random, 0.3)) o.apron(blouse, 9, 8);
+        }
 
         static void romanMale(Outfit o) {
             Random random = o.random;
