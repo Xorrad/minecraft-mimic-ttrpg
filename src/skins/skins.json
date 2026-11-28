@@ -158,11 +158,11 @@
     "cultures/roman/full/soldier/male/0003147.png": "skip",
     "cultures/roman/full/soldier/male/0003148.png": "skip"
   },
-  "last_number": 5637,
+  "last_number": 9637,
   "paint": {
     "bodies": 50,
     "clothes": 50,
     "culture": "all cultures",
-    "seed": 4321
+    "seed": 7777
   }
 }
