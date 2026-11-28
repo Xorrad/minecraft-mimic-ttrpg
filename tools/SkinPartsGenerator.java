@@ -19,7 +19,6 @@ import java.util.*;
  *
  * An NPC then gets the body of one skin and the clothes of another: the skin showing between its clothes
  * always matches its face, and its helmet always matches its armour.
- * Bodies are shared by every culture; only clothes belong to a theme (culture).
  *
  * How parts are told apart:
  *   - Skin: the skin tone is read from the face (the most common shades of the middle of the face).
@@ -27,29 +26,39 @@ import java.util.*;
  *   - Head: colours of the head that are also in the outfit (a helmet's metal, a keffiyeh's white) are
  *     headwear, and so are patches surrounded by headwear (a keffiyeh's checks and cord). Colours that
  *     could be hair (dark, brown, blond, ginger) stay with the person unless they're metal, and so does
- *     the middle of the face (eyes, mouth, beard). When it guesses wrong for a skin, set its head to
- *     "body" or "clothes" in parts_mapping.tsv.
+ *     the middle of the face (eyes, mouth, beard).
+ *   When it guesses wrong for a skin, set its head split in tools/skin_manager.py (skins.json, "heads"):
+ *     auto          (default) headwear goes with the clothes, face, hair and beard with the body
+ *     body          the whole head goes with the body (when hair was taken for a hood, for example)
+ *     clothes       the whole head goes with the clothes (when a helmet or hood was taken for hair)
+ *     body-only     the skin is all body (no clothes): kept whole as a body (painted bodies)
+ *     clothes-only  the skin is all clothes (no face): kept whole as clothes (painted clothes)
+ *     skip          the skin isn't cut
  * Arms are converted to the arm model of the gender (classic for male, slim for female, as in layers.yml),
- * old 64x32 skins are converted to 64x64, and identical parts are only kept once.
+ * and old 64x32 skins are converted to 64x64.
  *
- * Which theme and gender each skin belongs to is read from parts_mapping.tsv in the skins folder.
+ * The whole skins it cuts are the full skins of src/skins/cultures/ (the originals, which the plugin also
+ * picks for NPCs), sorted by folder and named by number, unique among all cultures (the skin's id):
+ *   src/skins/cultures/<culture>/full/<category>/<gender>/<number>.png
+ * Their parts keep the culture, category, gender and number:
+ *   src/skins/cultures/<culture>/body/<gender>/<number>.png
+ *   src/skins/cultures/<culture>/clothes/<category>/<gender>/<number>.png
+ *   src/skins/previews/<culture>_<category>_<gender>.png        (the clothes on bodies of the culture)
+ *   src/skins/previews/split_<culture>_<category>_<gender>.png  (how each skin was split)
+ * The parts of every full skin are made again on each run (and removed for skipped ones). Other parts,
+ * whose number has no full skin (painted by SkinPartsPainter, or made by hand), are left as they are.
+ * The plugin bundles the parts and copies them to the server; a culture uses its own bodies, or those of
+ * the "body" property in cultures.yml (cultures of the same skin colour can share bodies).
  *
- * Usage (from the project folder):
- *   java tools/SkinPartsGenerator.java minecraft_skins
- * Output, replaced on each run:
- *   minecraft_skins/generated_parts/parts/body/<gender>/<skin>.png              (bodies, for every culture)
- *   minecraft_skins/generated_parts/cultures/<theme>/clothes/<gender>/<skin>.png
- *   minecraft_skins/generated_parts/parts/clothes/<gender>/<skin>.png           (clothes of theme "shared")
- *   minecraft_skins/generated_parts/previews/<theme>_<gender>.png  (the theme's clothes on random bodies)
- *   minecraft_skins/generated_parts/previews/split_<theme>_<gender>.png      (how each skin was split)
- * Copy cultures/ and parts/ into plugins/MimicTTRPG/skins/ on the server, and point each culture to its
- * theme's clothes with "skin: <theme>" in cultures.yml (several cultures can share a theme).
+ * Usage (from the project folder; the skins folder is src/skins/ unless given, its settings in skins.json):
+ *   java tools/SkinPartsGenerator.java [skins folder]
  */
 public class SkinPartsGenerator {
 
     static final int SIZE = 64;
-    static final String MAPPING = "parts_mapping.tsv", OUTPUT = "generated_parts";
-    static final String BODY = "body", CLOTHES = "clothes";
+    static final String SKINS = "src/skins", CULTURES = "cultures", PREVIEWS = "previews";
+    static final String SETTINGS = "skins.json";
+    static final String BODY = "body", CLOTHES = "clothes", FULL = "full";
     // Must match "slim" in the plugin's skins/layers.yml.
     static final Map<String, Boolean> SLIM = Map.of("male", false, "female", true);
 
@@ -79,116 +88,197 @@ public class SkinPartsGenerator {
     // The top-left corners of the four arm areas (right/left arm, base/outer layer).
     static final int[][] ARMS = { {40, 16}, {40, 32}, {32, 48}, {48, 48} };
 
+    // A full skin: cultures/<culture>/full/<category>/<gender>/<name>.png.
+    record Source(File file, String path, String culture, String category, String gender, String name) {}
+
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) {
-            System.err.println("Usage: java tools/SkinPartsGenerator.java <skins folder>");
+        // The skins folder: the one given (or its src/skins/, if it's the project folder), else src/skins/.
+        File skins = new File(args.length > 0 ? args[0] : SKINS);
+        if (!new File(skins, CULTURES).isDirectory() && new File(skins, SKINS + "/" + CULTURES).isDirectory())
+            skins = new File(skins, SKINS);
+        File cultures = new File(skins, CULTURES), previews = new File(skins, PREVIEWS);
+        if (!cultures.isDirectory()) {
+            System.err.println("No skins in " + cultures + ". Usage: java tools/SkinPartsGenerator.java [skins folder]");
             System.exit(1);
         }
-        File root = new File(args[0]);
-        File out = new File(root, OUTPUT);
-        deleteRecursively(out);
+        Map<String, String> heads = readHeads(new File(skins, SETTINGS));
+        List<Source> list = collect(cultures);
 
-        Map<String, String[]> mapping = readMapping(new File(root, MAPPING));
-        List<File> skins = new ArrayList<>();
-        collect(root, skins, out);
+        // The parts of the full skins are made again: the old ones (same number) are removed first.
+        Set<String> numbers = new HashSet<>();
+        for (Source source : list) numbers.add(stem(source.name()));
+        int removedParts = 0;
+        File[] cultureFolders = cultures.listFiles(File::isDirectory);
+        if (cultureFolders != null)
+            for (File culture : cultureFolders)
+                for (String layer : List.of(BODY, CLOTHES))
+                    removedParts += removeParts(new File(culture, layer), numbers);
+        previews.mkdirs();
+        File[] oldPreviews = previews.listFiles((dir, name) -> !name.startsWith("painted_"));
+        if (oldPreviews != null)
+            for (File f : oldPreviews) f.delete();
 
-        // theme_gender -> layer -> parts (for previews)
-        Map<String, Map<String, List<BufferedImage>>> pools = new TreeMap<>();
-        // theme_gender -> (source skin, body part or null, clothes part or null), to show each split
+        // culture_gender -> bodies, culture_category_gender -> clothes (for previews)
+        Map<String, List<BufferedImage>> bodies = new TreeMap<>(), clothesOf = new TreeMap<>();
+        // culture_category_gender -> (source skin, body part or null, clothes part or null), to show each split
         Map<String, List<BufferedImage[]>> splits = new TreeMap<>();
-        Set<String> seen = new HashSet<>();
-        int written = 0, duplicates = 0, skipped = 0, noFace = 0, noClothes = 0;
+        int written = 0, skipped = 0, noFace = 0, noClothes = 0;
 
-        for (File file : skins) {
-            String rel = relative(root, file);
-            String[] entry = mapping.get(rel);
-            if (entry == null) {
-                System.out.println("Not in " + MAPPING + ", skipped: " + rel);
-                skipped++;
-                continue;
-            }
-            String theme = entry[0], gender = entry[1];
-            if (theme.equals("skip")) { skipped++; continue; }
-            if (!SLIM.containsKey(gender)) {
-                System.out.println("Unknown gender \"" + gender + "\", skipped: " + rel);
+        for (Source source : list) {
+            String mode = heads.getOrDefault(source.path(), HEAD_AUTO);
+            if (mode.equals(HEAD_SKIP)) { skipped++; continue; }
+            if (!SLIM.containsKey(source.gender())) {
+                System.out.println("Not in a male/ or female/ folder, skipped: " + source.path());
                 skipped++;
                 continue;
             }
 
-            BufferedImage skin = toArgb(ImageIO.read(file));
+            BufferedImage skin = toArgb(ImageIO.read(source.file()));
             if (skin == null || skin.getWidth() != SIZE || (skin.getHeight() != SIZE && skin.getHeight() != 32)) {
-                System.out.println("Not a 64x64 or 64x32 skin, skipped: " + rel);
+                System.out.println("Not a 64x64 or 64x32 skin, skipped: " + source.path());
                 skipped++;
                 continue;
             }
             if (skin.getHeight() == 32)
                 skin = fromLegacy(skin);
 
-            boolean slim = isSlim(skin), wantSlim = SLIM.get(gender);
+            boolean slim = isSlim(skin), wantSlim = SLIM.get(source.gender());
             if (slim != wantSlim)
                 skin = convertArms(skin, slim ? 3 : 4, wantSlim ? 3 : 4);
 
-            List<Color> palette = skinPalette(skin);
-            if (palette.isEmpty())
-                noFace++;
-            int[][] head = classifyHead(skin, palette, entry[2]);
-            BufferedImage body = palette.isEmpty() ? null : bodyPart(skin, palette, head);
-            BufferedImage clothes = clothesPart(skin, palette, head);
+            List<Color> palette;
+            BufferedImage body, clothes;
+            if (mode.equals(HEAD_BODY_ONLY) || mode.equals(HEAD_CLOTHES_ONLY)) {
+                // Already a part (e.g. painted by SkinPartsPainter): kept whole, nothing to guess.
+                boolean isBody = mode.equals(HEAD_BODY_ONLY);
+                body = isBody ? skin : null;
+                clothes = isBody ? null : skin;
+                palette = List.of();
+            }
+            else {
+                palette = skinPalette(skin);
+                if (palette.isEmpty())
+                    noFace++;
+                int[][] head = classifyHead(skin, palette, mode);
+                body = palette.isEmpty() ? null : bodyPart(skin, palette, head);
+                clothes = clothesPart(skin, palette, head);
+            }
             // Clothes so close to the skin colour that most of them were taken for skin would leave NPCs
             // almost naked: leave them out.
-            double coverage = coverage(clothes);
-            if (coverage < MIN_CLOTHES_COVERAGE) {
+            double coverage = (clothes == null) ? 0 : coverage(clothes);
+            if (clothes != null && coverage < MIN_CLOTHES_COVERAGE && !mode.equals(HEAD_CLOTHES_ONLY)) {
                 if (coverage > 0)
                     System.out.printf("Clothes cover only %d%% of the body (too close to the skin colour?), left out: %s%n",
-                            Math.round(coverage * 100), rel);
+                            Math.round(coverage * 100), source.path());
                 clothes = null;
                 noClothes++;
             }
 
-            String group = theme + "_" + gender;
+            String group = source.culture() + "_" + source.category() + "_" + source.gender();
             splits.computeIfAbsent(group, k -> new ArrayList<>()).add(new BufferedImage[] { skin, body, clothes });
-
-            String name = rel.replace('/', '_').replace(' ', '_').replaceAll("(?i)\\.png$", "");
-            Map<String, BufferedImage> parts = new LinkedHashMap<>();
-            if (body != null) parts.put(BODY, body);
-            if (clothes != null) parts.put(CLOTHES, clothes);
-
-            for (Map.Entry<String, BufferedImage> part : parts.entrySet()) {
-                String layer = part.getKey();
-                // Bodies are shared by every culture: only clothes belong to a theme (culture).
-                boolean shared = layer.equals(BODY) || theme.equals("shared");
-                String owner = shared ? "shared" : theme;
-                if (!seen.add(owner + "/" + gender + "/" + layer + "/" + hash(part.getValue()))) { duplicates++; continue; }
-
-                File folder = shared
-                        ? new File(out, "parts/" + layer + "/" + gender)
-                        : new File(out, "cultures/" + theme + "/" + layer + "/" + gender);
-                folder.mkdirs();
-                ImageIO.write(part.getValue(), "png", new File(folder, name + ".png"));
+            if (body != null) {
+                File file = new File(cultures, source.culture() + "/" + BODY + "/" + source.gender() + "/" + source.name());
+                file.getParentFile().mkdirs();
+                ImageIO.write(body, "png", file);
+                bodies.computeIfAbsent(source.culture() + "_" + source.gender(), k -> new ArrayList<>()).add(body);
                 written++;
-                pools.computeIfAbsent(owner + "_" + gender, k -> new LinkedHashMap<>())
-                        .computeIfAbsent(layer, k -> new ArrayList<>()).add(part.getValue());
+            }
+            if (clothes != null) {
+                File file = new File(cultures, source.culture() + "/" + CLOTHES + "/" + source.category() + "/" + source.gender() + "/" + source.name());
+                file.getParentFile().mkdirs();
+                ImageIO.write(clothes, "png", file);
+                clothesOf.computeIfAbsent(group, k -> new ArrayList<>()).add(clothes);
+                written++;
             }
         }
 
-        // Each theme's clothes on the shared bodies of the same gender, as the plugin will put them together.
-        File previews = new File(out, "previews");
-        previews.mkdirs();
-        for (Map.Entry<String, Map<String, List<BufferedImage>>> pool : pools.entrySet()) {
-            String gender = pool.getKey().replaceAll(".*_", "");
-            List<BufferedImage> clothes = pool.getValue().getOrDefault(CLOTHES, List.of());
-            List<BufferedImage> bodies = pools.getOrDefault("shared_" + gender, Map.of()).getOrDefault(BODY, List.of());
-            if (!clothes.isEmpty())
-                writePreview(Map.of(BODY, bodies, CLOTHES, clothes), new File(previews, pool.getKey() + ".png"), SLIM.get(gender));
-            System.out.printf("%-18s body=%-3d clothes=%-3d%n", pool.getKey(),
-                    pool.getValue().getOrDefault(BODY, List.of()).size(), clothes.size());
+        // Each group's clothes on bodies of the same culture and gender (or any culture, if it has none).
+        for (Map.Entry<String, List<BufferedImage>> group : clothesOf.entrySet()) {
+            String key = group.getKey(), culture = key.substring(0, key.indexOf('_')), gender = key.substring(key.lastIndexOf('_') + 1);
+            List<BufferedImage> pool = bodies.getOrDefault(culture + "_" + gender, List.of());
+            if (pool.isEmpty())
+                pool = bodies.entrySet().stream().filter(e -> e.getKey().endsWith("_" + gender)).flatMap(e -> e.getValue().stream()).toList();
+            if (!pool.isEmpty())
+                writePreview(Map.of(BODY, pool, CLOTHES, group.getValue()), new File(previews, key + ".png"), SLIM.get(gender));
         }
-        for (Map.Entry<String, List<BufferedImage[]>> split : splits.entrySet())
-            writeSplits(split.getValue(), new File(previews, "split_" + split.getKey() + ".png"), SLIM.get(split.getKey().replaceAll(".*_", "")));
+        for (Map.Entry<String, List<BufferedImage[]>> split : splits.entrySet()) {
+            String key = split.getKey();
+            writeSplits(split.getValue(), new File(previews, "split_" + key + ".png"), SLIM.get(key.substring(key.lastIndexOf('_') + 1)));
+        }
+        for (String key : new TreeSet<>(splits.keySet()))
+            System.out.printf("%-34s clothes=%d%n", key, clothesOf.getOrDefault(key, List.of()).size());
+        for (Map.Entry<String, List<BufferedImage>> e : bodies.entrySet())
+            System.out.printf("%-34s bodies=%d%n", e.getKey(), e.getValue().size());
 
-        System.out.println("Wrote " + written + " parts (" + duplicates + " duplicates left out, " + skipped + " skins skipped, "
-                + noFace + " skins without a skin-coloured face gave only clothes, "
-                + noClothes + " skins gave no clothes) to " + out);
+        System.out.println("Wrote " + written + " parts from " + list.size() + " full skins (" + skipped + " skipped, "
+                + noFace + " without a skin-coloured face gave only clothes, " + noClothes + " gave no clothes) to " + cultures);
+    }
+
+    // The full skins: cultures/<culture>/full/<category>/<gender>/<name>.png, without folders starting with "_".
+    static List<Source> collect(File cultures) {
+        List<Source> list = new ArrayList<>();
+        File[] cultureFolders = cultures.listFiles(File::isDirectory);
+        if (cultureFolders == null) return list;
+        Arrays.sort(cultureFolders);
+        for (File culture : cultureFolders) {
+            if (culture.getName().startsWith("_")) continue;
+            File[] categories = new File(culture, FULL).listFiles(File::isDirectory);
+            if (categories == null) continue;
+            Arrays.sort(categories);
+            for (File category : categories) {
+                if (category.getName().startsWith("_")) continue;
+                File[] genders = category.listFiles(File::isDirectory);
+                if (genders == null) continue;
+                Arrays.sort(genders);
+                for (File gender : genders) {
+                    File[] files = gender.listFiles((dir, name) -> name.toLowerCase().endsWith(".png"));
+                    if (files == null) continue;
+                    Arrays.sort(files);
+                    for (File f : files) {
+                        String path = CULTURES + "/" + culture.getName() + "/" + FULL + "/" + category.getName() + "/" + gender.getName() + "/" + f.getName();
+                        list.add(new Source(f, path, culture.getName().toLowerCase(), category.getName().toLowerCase(),
+                                gender.getName().toLowerCase(), f.getName()));
+                    }
+                }
+            }
+        }
+        return list;
+    }
+
+    static String stem(String name) {
+        return name.toLowerCase().endsWith(".png") ? name.substring(0, name.length() - 4) : name;
+    }
+
+    // Removes the parts of a layer folder named after one of these numbers. Returns how many.
+    static int removeParts(File folder, Set<String> numbers) throws IOException {
+        if (!folder.isDirectory()) return 0;
+        int[] count = {0};
+        try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(folder.toPath())) {
+            for (java.nio.file.Path path : walk.filter(Files::isRegularFile).toList())
+                if (numbers.contains(stem(path.getFileName().toString()))) {
+                    Files.delete(path);
+                    count[0]++;
+                }
+        }
+        return count[0];
+    }
+
+    // The head split of each full skin, from the "heads" of skins.json: {"heads": {"<path>": "<mode>"}},
+    // paths from src/skins/. Only these pairs are read (with a pattern, to need no JSON library).
+    static Map<String, String> readHeads(File file) throws IOException {
+        Map<String, String> heads = new HashMap<>();
+        if (!file.exists()) return heads;
+        String json = Files.readString(file.toPath());
+        int start = json.indexOf("\"heads\"");
+        if (start < 0) return heads;
+        int open = json.indexOf('{', start), close = json.indexOf('}', open);
+        if (open < 0 || close < 0) return heads;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*:\\s*\"([a-z-]+)\"")
+                .matcher(json.substring(open, close));
+        while (m.find())
+            if (HEAD_MODES.contains(m.group(2)))
+                heads.put(m.group(1).replace("\\/", "/"), m.group(2));
+        return heads;
     }
 
     // ---- Skin colour ----
@@ -277,8 +367,11 @@ public class SkinPartsGenerator {
     // ---- Head: body (face, hair, beard) or headwear (helmets, hats, keffiyehs...) ----
 
     static final int NONE = 0, PERSON = 1, HEADWEAR = 2;
-    // How a skin's head is split, from the 4th column of parts_mapping.tsv.
+    // How a skin's head is split (see the top of this class).
     static final String HEAD_AUTO = "auto", HEAD_BODY = "body", HEAD_CLOTHES = "clothes";
+    // The skin is already a part: all of it is the body, or all of it is clothes.
+    static final String HEAD_BODY_ONLY = "body-only", HEAD_CLOTHES_ONLY = "clothes-only", HEAD_SKIP = "skip";
+    static final List<String> HEAD_MODES = List.of(HEAD_AUTO, HEAD_BODY, HEAD_CLOTHES, HEAD_BODY_ONLY, HEAD_CLOTHES_ONLY, HEAD_SKIP);
 
     // Whether a pixel of the head's base layer (x < 32) or outer layer (x >= 32) is drawn by Minecraft:
     // its top 8 rows only hold the top and bottom faces.
@@ -562,41 +655,6 @@ public class SkinPartsGenerator {
     }
 
     // ---- Formats ----
-
-    static Map<String, String[]> readMapping(File file) throws IOException {
-        Map<String, String[]> mapping = new HashMap<>();
-        if (!file.exists()) {
-            System.out.println("No " + MAPPING + " found, every skin will be skipped.");
-            return mapping;
-        }
-        for (String line : Files.readAllLines(file.toPath())) {
-            if (line.isBlank() || line.startsWith("#")) continue;
-            String[] cols = line.split("\t");
-            if (cols.length < 3) { System.out.println("Ignored line in " + MAPPING + ": " + line); continue; }
-            String head = (cols.length >= 4 && !cols[3].isBlank()) ? cols[3].trim().toLowerCase() : HEAD_AUTO;
-            if (!List.of(HEAD_AUTO, HEAD_BODY, HEAD_CLOTHES).contains(head)) {
-                System.out.println("Unknown head \"" + head + "\" in " + MAPPING + ", using auto: " + line);
-                head = HEAD_AUTO;
-            }
-            mapping.put(cols[0].trim(), new String[] { cols[1].trim().toLowerCase(), cols[2].trim().toLowerCase(), head });
-        }
-        return mapping;
-    }
-
-    static void collect(File dir, List<File> out, File exclude) {
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        Arrays.sort(files);
-        for (File f : files) {
-            if (f.equals(exclude)) continue;
-            if (f.isDirectory()) collect(f, out, exclude);
-            else if (f.getName().toLowerCase().endsWith(".png")) out.add(f);
-        }
-    }
-
-    static String relative(File root, File file) {
-        return root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
-    }
 
     static BufferedImage toArgb(BufferedImage image) {
         if (image == null) return null;
