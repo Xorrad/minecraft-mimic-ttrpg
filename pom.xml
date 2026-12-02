@@ -35,6 +35,7 @@
                     <include>lang/**</include>
                     <!-- Skins: the settings and the parts, not the source skins nor the previews. -->
                     <include>skins/README.txt</include>
+                    <include>ambience/README.txt</include>
                     <include>skins/layers.yml</include>
                     <include>skins/cultures/**</include>
                     <include>skins/skins.json</include>
@@ -90,6 +91,27 @@
             <groupId>org.spigotmc</groupId>
             <artifactId>spigot-api</artifactId>
             <version>26.3-R0.1-SNAPSHOT</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Netty, the server's own network library (provided by it): the ambience resource pack is served
+             on the game's port (see AmbienceHttp). -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+            <version>4.1.118.Final</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+            <version>4.1.118.Final</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+            <version>4.1.118.Final</version>
             <scope>provided</scope>
         </dependency>
 

@@ -12,3 +12,12 @@ commands:
   npcs:
   roll:
     description: Roll dice, e.g. /roll 4d16+3-2-1+8
+  ambience:
+    description: Ambiance areas with custom sounds
+    aliases: [amb]
+  sounds:
+    description: Turn ambiance and music on or off
+permissions:
+  mimic.ambience.admin:
+    description: Make and edit ambiance areas
+    default: op

@@ -1,5 +1,8 @@
 package me.mimic.ttrpg;
 
+import me.mimic.ttrpg.commands.AmbienceCommand;
+import me.mimic.ttrpg.core.ambience.Ambience;
+import me.mimic.ttrpg.events.AmbienceEvents;
 import me.mimic.ttrpg.commands.*;
 import me.mimic.ttrpg.configs.*;
 import me.mimic.ttrpg.core.traits.*;
@@ -49,6 +52,7 @@ public class TTRPG extends JavaPlugin  {
         this.registerEvents();
         this.initConfigurations();
         this.initDependencies();
+        Ambience.start();
     }
 
     @Override
@@ -58,6 +62,8 @@ public class TTRPG extends JavaPlugin  {
             NpcSelection.clearAll();
         // Get riders off their NPCs, back to full size.
         NpcRiding.dismountAll();
+        // Stop the ambiance sounds and the resource pack's web server.
+        Ambience.stop();
 
     }
 
@@ -100,12 +106,15 @@ public class TTRPG extends JavaPlugin  {
         new CharCommand().register();
         new NpcsCommand().register();
         new RollCommand().register();
+        new AmbienceCommand().register();
+        new AmbienceCommand.Sounds().register();
     }
 
     private void registerEvents() {
         PluginManager pm = Bukkit.getPluginManager();
         pm.registerEvents(new PlayerEvents(), this);
         pm.registerEvents(new NpcsEvents(), this);
+        pm.registerEvents(new AmbienceEvents(), this);
     }
 
     private void initConfigurations() {
