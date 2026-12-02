@@ -7,7 +7,7 @@
     <groupId>me.mimic</groupId>
     <artifactId>mimic-ttrpg</artifactId>
     <!-- Keep in sync with the version in src/plugin.yml. -->
-    <version>1.6.0</version>
+    <version>1.7.0</version>
     <packaging>jar</packaging>
 
     <name>MimicTTRPG</name>
@@ -22,7 +22,7 @@
 
     <build>
         <defaultGoal>clean package</defaultGoal>
-        <!-- Produces target/MimicTTRPG-1.6.0.jar -->
+        <!-- Produces target/MimicTTRPG-1.7.0.jar -->
         <finalName>${project.name}-${project.version}</finalName>
 
         <!-- The project keeps its code and resources directly in src/, not in src/main/java and src/main/resources. -->
